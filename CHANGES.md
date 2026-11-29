@@ -2,11 +2,11 @@
 
 ## New Features
 
-- Accept any algorithm in `hashlib.algorithms_guaranteed` for `digest_name` (excluding the `shake_*` extendable-output functions), instead of any OpenSSL-provided `hashlib.algorithms_available` name. This keeps digest validation consistent across hosts and matches the PEP 691 hash registry. `PR #TBD`
+- Accept any algorithm in `hashlib.algorithms_guaranteed` for `digest_name` (excluding the `shake_*` extendable-output functions), instead of any OpenSSL-provided `hashlib.algorithms_available` name. This keeps digest validation consistent across hosts and matches the PEP 691 hash registry. `PR #2414`
 
 ## Bug Fixes
 
-- Use the configured `digest_name` when verifying and downloading release files, rather than always comparing a `sha256` value. With `digest_name` other than `sha256` and `compare-method = hash`, every sync previously deleted and re-downloaded every file because the local sha512 hash was compared against a sha256 checksum. `PR #TBD`
+- Use the configured `digest_name` when verifying and downloading release files, rather than always comparing a `sha256` value. With `digest_name` other than `sha256` and `compare-method = hash`, every sync previously deleted and re-downloaded every file because the local sha512 hash was compared against a sha256 checksum. `PR #2414`
 
 # 8.2.1
 
