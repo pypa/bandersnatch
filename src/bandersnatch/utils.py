@@ -58,6 +58,18 @@ def convert_url_to_path(url: str) -> str:
     return urlparse(url).path[1:]
 
 
+def supported_digests() -> frozenset[str]:
+    """Digests Bandersnatch can use as fixed-length PEP 691 checksums.
+
+    ``algorithms_available`` is OpenSSL-dependent, so a config that validates
+    on one host may fail on another. PEP 691 points at
+    ``hashlib.algorithms_guaranteed`` instead. The ``shake_*`` algorithms are
+    excluded because they are extendable-output functions: ``hexdigest()``
+    requires a length and therefore cannot produce a fixed checksum.
+    """
+    return frozenset(hashlib.algorithms_guaranteed) - {"shake_128", "shake_256"}
+
+
 def find_core_metadata_digest(
     release_file: dict[str, Any], preferred_digest: str = "sha256"
 ) -> tuple[str, str] | None:
@@ -79,11 +91,7 @@ def find_core_metadata_digest(
         if isinstance(digest, str) and digest:
             return digest_name, digest
     for digest_name, digest in sorted(core_metadata.items()):
-        if (
-            digest_name in hashlib.algorithms_available
-            and isinstance(digest, str)
-            and digest
-        ):
+        if digest_name in supported_digests() and isinstance(digest, str) and digest:
             return digest_name, digest
     return None
 

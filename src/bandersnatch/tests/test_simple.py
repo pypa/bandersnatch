@@ -1,8 +1,8 @@
-import hashlib
 from configparser import ConfigParser
 from os import sep
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 import pytest
 
@@ -14,6 +14,7 @@ from bandersnatch.simple import (
     InvalidSimpleFormat,
     SimpleAPI,
     SimpleFormat,
+    get_digest_value,
 )
 from bandersnatch.storage import Storage
 from bandersnatch.tests.test_simple_fixtures import (
@@ -46,19 +47,40 @@ def test_digest_valid() -> None:
     assert s.digest_name == "md5"
 
 
+@pytest.mark.parametrize("digest", ["sha256", "sha512", "sha3_256", " SHA512 "])
+def test_get_digest_value_supported(digest: str) -> None:
+    assert get_digest_value(digest) == digest.strip().lower()
+
+
+@pytest.mark.parametrize(
+    "digest", ["shake_128", "shake_256", "md5-sha1", "ripemd160", "digest"]
+)
+def test_get_digest_value_unsupported(digest: str) -> None:
+    with pytest.raises(InvalidDigestFormat) as exc_info:
+        get_digest_value(digest)
+    valid_options = str(exc_info.value).split("Valid Options: ")[1]
+    assert "shake_128" not in valid_options
+    assert "shake_256" not in valid_options
+
+
 def test_digest_not_provided_by_source() -> None:
     s = SimpleAPI(Storage(), SimpleFormat.JSON, [], "sha512", False, None)
     p = Package("69")
     p._metadata = SIXTYNINE_METADATA  # only has md5 and sha256
-    with pytest.raises(InvalidDigestFormat, match="sha512.*not provided"):
+    with pytest.raises(InvalidDigestFormat, match="sha512.*not provided") as exc_info:
         s.validate_digest_availability(p)
+    valid_options = str(exc_info.value).split(
+        "Valid configurable digests for this source: "
+    )[1]
+    assert "shake_128" not in valid_options
+    assert "shake_256" not in valid_options
 
 
 def test_digest_config_default() -> None:
     c = BandersnatchConfig(load_defaults=True)
     config = validate_config_values(c)
     s = SimpleAPI(Storage(), "ALL", [], config.digest_name, False, None)
-    assert config.digest_name in hashlib.algorithms_available
+    assert config.digest_name in utils.supported_digests()
     assert s.digest_name == "sha256"
 
 
@@ -99,6 +121,25 @@ def test_json_package_page_core_metadata() -> None:
     s = SimpleAPI(Storage(), SimpleFormat.JSON, [], "sha256", False, None, False)
     files = {f["filename"]: f for f in loads(s.generate_json_simple_page(p))["files"]}
     assert all("core-metadata" not in f for f in files.values())
+
+
+def test_simple_pages_with_configured_digest() -> None:
+    from copy import deepcopy
+    from json import loads
+
+    metadata: dict[str, Any] = deepcopy(SIXTYNINE_METADATA)
+    metadata["releases"]["6.9"][0]["core-metadata"] = {"sha512": "69" * 64}
+    for release in metadata["releases"].values():
+        for release_file in release:
+            release_file["digests"]["sha512"] = "69" * 64
+
+    p = Package("69")
+    p._metadata = metadata
+    s = SimpleAPI(Storage(), SimpleFormat.ALL, [], "sha512", False, None)
+    files = {f["filename"]: f for f in loads(s.generate_json_simple_page(p))["files"]}
+    assert all(f["hashes"] == {"sha512": "69" * 64} for f in files.values())
+    assert files["69-6.9.tar.gz"]["core-metadata"] == {"sha512": "69" * 64}
+    assert f"#sha512={'69' * 64}" in s.generate_html_simple_page(p)
 
 
 @pytest.mark.parametrize(

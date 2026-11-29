@@ -462,9 +462,9 @@ The method used to compare existing files with upstream files.
 
 ### `digest_name`
 
-The algorithm used to compute file hashes when [](#compare-method) is set to `hash`.
+The algorithm used to compute file hashes when [](#compare-method) is set to `hash`. Any algorithm in Python's `hashlib.algorithms_guaranteed` is accepted, except the extendable-output `shake_*` algorithms (their `hexdigest()` requires a length, so they cannot be used as fixed-length checksums). Upstream must also provide that digest for each release file. `sha256` is the safe choice for PyPI.
 
-:Type: one of `sha256`, `md5`
+:Type: guaranteed `hashlib` algorithm name, except `shake_*`
 :Required: no
 :Default: `sha256`
 

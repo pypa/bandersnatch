@@ -17,7 +17,11 @@ from pytest_mock import MockerFixture
 from bandersnatch import utils
 from bandersnatch.configuration import BandersnatchConfig, Singleton
 from bandersnatch.master import Master
-from bandersnatch.mirror import BandersnatchMirror, _is_file_name_too_long
+from bandersnatch.mirror import (
+    BandersnatchMirror,
+    _is_file_name_too_long,
+    fetch_and_store,
+)
 from bandersnatch.mirror import mirror as mirror_cmd
 from bandersnatch.package import Package
 from bandersnatch.simple import SimpleFormats
@@ -2202,6 +2206,53 @@ async def test_cleanup_todo_storage_oserror_keeps_disk_todo(
     assert mirror.synced_serial == serial_before
     assert mirror.todolist.read_text(encoding="utf-8") == original
     _assert_mirror_files_unchanged(files)
+
+
+@pytest.mark.asyncio
+async def test_sync_release_files_uses_configured_digest(
+    tmpdir: Path,
+    master: Master,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    package_json: dict[str, Any],
+) -> None:
+    """A non-sha256 digest must be used end to end when mirroring files.
+
+    Otherwise the sha256 value is compared against a sha512 hash on every
+    sync and all release files are needlessly deleted and re-downloaded.
+    """
+    import hashlib
+
+    monkeypatch.chdir(tmpdir)
+    empty_sha512 = hashlib.sha512(b"").hexdigest()
+    for release_file in package_json["releases"]["0.1"]:
+        release_file["digests"]["sha512"] = empty_sha512
+        # The fake master serves an empty body for every URL.
+        release_file["size"] = 0
+
+    mirror = BandersnatchMirror(
+        tmpdir, master, digest_name="sha512", compare_method="hash"
+    )
+    package = Package("foo")
+    package._metadata = package_json
+
+    fetch_calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    async def spy_fetch(*args: Any, **kwargs: Any) -> None:
+        fetch_calls.append((args, kwargs))
+        await fetch_and_store(*args, **kwargs)
+
+    mocker.patch("bandersnatch.mirror.fetch_and_store", spy_fetch)
+
+    await mirror.sync_release_files(package)
+    assert len(fetch_calls) == 2
+    for args, kwargs in fetch_calls:
+        assert args[4] == empty_sha512
+        assert kwargs["digest_name"] == "sha512"
+
+    fetch_calls.clear()
+    await mirror.sync_release_files(package)
+    assert fetch_calls == []
 
 
 def _plant_metadata_release(

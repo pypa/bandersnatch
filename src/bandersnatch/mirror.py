@@ -855,7 +855,7 @@ class BandersnatchMirror(Mirror):
                         url,
                         release_file["size"],
                         upload_time,
-                        release_file["digests"]["sha256"],
+                        release_file["digests"][self.digest_name],
                         urlpath=release_path,
                     )
                     if downloaded_file:
@@ -1027,7 +1027,7 @@ class BandersnatchMirror(Mirror):
         url: str,
         file_size: str,
         upload_time: datetime.datetime,
-        sha256sum: str,
+        digest: str,
         chunk_size: int = 64 * 1024,
         urlpath: str = "",
     ) -> Path | None:
@@ -1043,7 +1043,7 @@ class BandersnatchMirror(Mirror):
                 path,
                 size=int(file_size),
                 upload_time=upload_time,
-                digest=sha256sum,
+                digest=digest,
                 compare_method=self.compare_method,
                 digest_name=self.digest_name,
             ),
@@ -1057,9 +1057,10 @@ class BandersnatchMirror(Mirror):
             self.storage_backend,
             url,
             path,
-            sha256sum,
+            digest,
             upload_time,
             chunk_size,
+            digest_name=self.digest_name,
         )
         return path
 
