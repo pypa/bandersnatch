@@ -1,4 +1,3 @@
-import hashlib
 import html
 import json
 import logging
@@ -8,7 +7,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import urlparse
 
 from .package import Package
-from .utils import find_core_metadata_digest
+from .utils import find_core_metadata_digest, supported_digests
 
 if TYPE_CHECKING:
     from .storage import Storage
@@ -55,11 +54,11 @@ def get_digest_value(digest: str) -> str:
     normalized = (
         digest.strip().lower()
     )  # pep452 guarantees all hashlib digest keys will be lowercase
-    if normalized in hashlib.algorithms_available:
+    if normalized in supported_digests():
         return normalized
     raise InvalidDigestFormat(
         f"{digest} is not a valid Simple API file hash digest. "
-        + f"Valid Options: {sorted(hashlib.algorithms_available)}"
+        + f"Valid Options: {sorted(supported_digests())}"
     )
 
 
@@ -168,7 +167,7 @@ class SimpleAPI:
         for f in package.release_files:
             if self.digest_name not in f["digests"]:
                 configurable = sorted(
-                    k for k in f["digests"].keys() if k in hashlib.algorithms_available
+                    k for k in f["digests"].keys() if k in supported_digests()
                 )
                 raise InvalidDigestFormat(
                     f"Configured digest {self.digest_name!r} is not provided for "

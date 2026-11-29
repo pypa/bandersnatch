@@ -12,6 +12,7 @@ from bandersnatch.utils import (  # isort:skip
     convert_url_to_path,
     find_core_metadata_digest,
     hash,
+    supported_digests,
     parse_version,
     find_all_files,
     removeprefix,
@@ -38,6 +39,16 @@ def test_find_core_metadata_digest() -> None:
     assert find_core_metadata_digest(release_file, "md5") == ("sha256", "abc")
     release_file = {"core-metadata": {"sha512": "def", "un5upp0rt3d": "a"}}
     assert find_core_metadata_digest(release_file) == ("sha512", "def")
+
+    # shake_* are extendable-output functions, so hexdigest() needs a length
+    # and we cannot verify them as fixed-length checksums.
+    assert find_core_metadata_digest({"core-metadata": {"shake_128": "abc"}}) is None
+
+
+def test_supported_digests() -> None:
+    digests = supported_digests()
+    assert {"sha256", "sha512", "sha3_256"} <= digests
+    assert not {"shake_128", "shake_256", "md5-sha1", "ripemd160"} & digests
 
 
 def test_convert_url_to_path() -> None:
