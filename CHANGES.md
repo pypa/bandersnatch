@@ -1,5 +1,7 @@
 # Unreleased
 
+# 8.2.2
+
 ## New Features
 
 - Accept any algorithm in `hashlib.algorithms_guaranteed` for `digest_name` (excluding the `shake_*` extendable-output functions), instead of any OpenSSL-provided `hashlib.algorithms_available` name. This keeps digest validation consistent across hosts and matches the PEP 691 hash registry. `PR #2414`
