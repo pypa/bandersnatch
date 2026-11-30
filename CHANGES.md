@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- Reduce memory usage during `verify --delete` by indexing release-file paths in a temporary SQLite database and limiting the number of pending deletions. `PR #2418`
+
 # 8.2.2
 
 ## New Features
