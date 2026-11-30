@@ -180,7 +180,15 @@ async def async_main(args: argparse.Namespace, config: ConfigParser) -> int:
             )
 
     if args.force_check:
-        storage_plugin = next(iter(storage_backend_plugins()))
+        storage_plugin = next(
+            iter(
+                storage_backend_plugins(
+                    backend=config.get("mirror", "storage-backend"),
+                    config=config,
+                    clear_cache=True,
+                )
+            )
+        )
         status_file = (
             storage_plugin.PATH_BACKEND(config.get("mirror", "directory")) / "status"
         )
