@@ -4,13 +4,17 @@ import concurrent.futures
 import datetime
 import json
 import logging
+import sqlite3
 import sys
 from argparse import Namespace
 from asyncio.queues import Queue
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from configparser import ConfigParser
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
 import aiohttp
@@ -147,11 +151,68 @@ async def get_latest_json(
             json_path.unlink()
 
 
+class _FileIndex:
+    """Keep mirror-wide file ownership on disk until the storage scan completes."""
+
+    def __init__(self, connection: sqlite3.Connection, directory: Path) -> None:
+        self.connection = connection
+        self.directory = directory
+        connection.execute(
+            "CREATE TABLE files (path BLOB PRIMARY KEY, owned INTEGER) WITHOUT ROWID"
+        )
+
+    def record(self, paths: Iterable[PATH_TYPES], owned: bool) -> int:
+        # UTF-8 with surrogatepass preserves both Python's path ordering and
+        # filenames that the system decoded with surrogateescape.
+        rows = ((str(path).encode("utf-8", "surrogatepass"), owned) for path in paths)
+        return self.connection.executemany(
+            "INSERT OR IGNORE INTO files VALUES (?, ?)", rows
+        ).rowcount
+
+    def extend(self, paths: Iterable[PATH_TYPES]) -> None:
+        self.record(paths, owned=True)
+
+    def unowned(self) -> Iterator[str]:
+        for (path,) in self.connection.execute(
+            "SELECT path FROM files WHERE owned = 0 ORDER BY path"
+        ):
+            yield path.decode("utf-8", "surrogatepass")
+
+    def stored_files(
+        self, storage: Storage, packages_path: Path
+    ) -> Iterator[PATH_TYPES]:
+        files = storage.iter_package_files(packages_path)
+        if storage.PATH_BACKEND is Path:
+            packages_root = packages_path.resolve()
+            scratch = self.directory.resolve()
+            if scratch.is_relative_to(packages_root):
+                # Keep the active database and journal out of the release-file
+                # scan even if TMPDIR is inside a filesystem mirror.
+                excluded = packages_path / scratch.relative_to(packages_root)
+                return (
+                    path for path in files if not Path(path).is_relative_to(excluded)
+                )
+        return files
+
+
+@contextmanager
+def _file_index(paths: Sequence[PATH_TYPES] | _FileIndex = ()) -> Iterator[_FileIndex]:
+    if isinstance(paths, _FileIndex):
+        yield paths
+        return
+
+    with TemporaryDirectory(prefix="bandersnatch-verify-") as directory:
+        with closing(sqlite3.connect(Path(directory) / "files.db")) as connection:
+            index = _FileIndex(connection, Path(directory))
+            index.extend(paths)
+            yield index
+
+
 async def delete_unowned_files(
     storage_backend: Storage,
     mirror_base: Path,
     executor: concurrent.futures.ThreadPoolExecutor,
-    all_package_files: Sequence[PATH_TYPES],
+    all_package_files: Sequence[PATH_TYPES] | _FileIndex,
     dry_run: bool,
 ) -> int:
     """
@@ -160,41 +221,43 @@ async def delete_unowned_files(
     loop = asyncio.get_running_loop()
     packages_path = storage_backend.PATH_BACKEND(str(mirror_base)) / "web" / "packages"
 
-    all_stored_files: set[str] = set()
+    batch_size = 256
+    with _file_index(all_package_files) as index:
+        owned_count = index.connection.total_changes
+        stored = batched(index.stored_files(storage_backend, packages_path), batch_size)
+        unowned_count = 0
+        while batch := await loop.run_in_executor(executor, next, stored, ()):
+            unowned_count += index.record(batch, owned=False)
 
-    def _collect() -> None:
-        for f in storage_backend.iter_package_files(packages_path):
-            all_stored_files.add(str(f))
+        logger.info(f"We have {owned_count} files. {unowned_count} unowned files")
+        if not unowned_count:
+            logger.info(f"{mirror_base} has no files to delete")
+            return 0
 
-    await loop.run_in_executor(executor, _collect)
-
-    all_package_files_set = {str(f) for f in all_package_files}
-    unowned_files = all_stored_files - all_package_files_set
-
-    logger.info(
-        f"We have {len(all_package_files_set)} files. "
-        + f"{len(unowned_files)} unowned files"
-    )
-    if not unowned_files:
-        logger.info(f"{mirror_base} has no files to delete")
-        return 0
-
-    if dry_run:
-        logger.info(f"[DRY RUN] {len(unowned_files)} unowned files:")
-        for f in sorted(unowned_files):
-            logger.info(f)
-    else:
-        logger.info(f"Deleting {len(unowned_files)} unowned files")
-        del_coros = [
-            loop.run_in_executor(
-                executor,
-                storage_backend.delete_package_file,
-                storage_backend.PATH_BACKEND(f),
-            )
-            for f in unowned_files
-        ]
-        await asyncio.gather(*del_coros)
-
+        if dry_run:
+            logger.info(f"[DRY RUN] {unowned_count} unowned files:")
+            for path in index.unowned():
+                logger.info(path)
+        else:
+            logger.info(f"Deleting {unowned_count} unowned files")
+            first_error: BaseException | None = None
+            for paths in batched(index.unowned(), batch_size):
+                results = await asyncio.gather(
+                    *(
+                        loop.run_in_executor(
+                            executor,
+                            storage_backend.delete_package_file,
+                            storage_backend.PATH_BACKEND(path),
+                        )
+                        for path in paths
+                    ),
+                    return_exceptions=True,
+                )
+                for result in results:
+                    if first_error is None and isinstance(result, BaseException):
+                        first_error = result
+            if first_error is not None:
+                raise first_error
     return 0
 
 
@@ -255,7 +318,7 @@ async def verify(
     storage_backend: Storage,
     json_file: str,
     mirror_base_path: Path,
-    all_package_files: list[PATH_TYPES],
+    all_package_files: list[PATH_TYPES] | _FileIndex | None,
     args: argparse.Namespace,
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     stats: DownloadStats | None = None,
@@ -305,7 +368,6 @@ async def verify(
                 upload_time=upload_time,
             )
             specs.append(spec)
-            all_package_files.append(spec.path)
 
             # PEP 658/714 core metadata file mirrored alongside the release
             # file - size is unknown (0 skips size comparisons)
@@ -325,7 +387,9 @@ async def verify(
                     upload_time=upload_time,
                 )
                 specs.append(metadata_spec)
-                all_package_files.append(metadata_spec.path)
+
+    if all_package_files is not None:
+        all_package_files.extend(spec.path for spec in specs)
 
     # Ask the storage backend which files are missing or corrupt.
     deferred_exception = None
@@ -373,7 +437,7 @@ async def verify_producer(
     master: Master,
     config: ConfigParser,
     storage_backend: Storage,
-    all_package_files: list[PATH_TYPES],  # mutable: verify() appends to it
+    all_package_files: list[PATH_TYPES] | _FileIndex | None,
     mirror_base_path: Path,
     json_files: list[str],
     args: argparse.Namespace,
@@ -407,7 +471,16 @@ async def verify_producer(
 
     verifiers = config.getint("mirror", "verifiers", fallback=3)
 
-    consumer_results = await asyncio.gather(*(consume(queue) for _ in range(verifiers)))
+    consumers = [asyncio.create_task(consume(queue)) for _ in range(verifiers)]
+    try:
+        consumer_results = await asyncio.gather(*consumers)
+    except BaseException:
+        # Stop other verifiers before closing their shared HTTP session and
+        # the temporary file index, and preserve the first exception.
+        for consumer in consumers:
+            consumer.cancel()
+        await asyncio.gather(*consumers, return_exceptions=True)
+        raise
 
     return sum(consumer_results, DownloadStats())
 
@@ -416,8 +489,6 @@ async def metadata_verify(config: ConfigParser, args: Namespace) -> int:
     """Crawl all saved JSON metadata or online to check we have all packages.
     If ``--delete`` is given, also remove files not referenced by any package.
     """
-    all_package_files: list[PATH_TYPES] = []
-
     storage_backend = next(
         iter(
             storage_backend_plugins(
@@ -445,27 +516,28 @@ async def metadata_verify(config: ConfigParser, args: Namespace) -> int:
 
     logger.debug(f"Found {len(json_files)} objects in {json_base}")
     logger.debug(f"Using a {workers} thread ThreadPoolExecutor")
-    async with Master(
-        config.get("mirror", "master"),
-        config.getfloat("mirror", "timeout"),
-        config.getfloat("mirror", "global-timeout", fallback=None),
-    ) as master:
-        producer_results = await verify_producer(
-            master,
-            config,
-            storage_backend,
-            all_package_files,
-            mirror_base_path,
-            json_files,
-            args,
-            executor,
+    with _file_index() if args.delete else nullcontext() as index:
+        async with Master(
+            config.get("mirror", "master"),
+            config.getfloat("mirror", "timeout"),
+            config.getfloat("mirror", "global-timeout", fallback=None),
+        ) as master:
+            producer_results = await verify_producer(
+                master,
+                config,
+                storage_backend,
+                index,
+                mirror_base_path,
+                json_files,
+                args,
+                executor,
+            )
+
+        log_download_summary(producer_results, args.dry_run)
+
+        if index is None:
+            return 0
+
+        return await delete_unowned_files(
+            storage_backend, mirror_base_path, executor, index, args.dry_run
         )
-
-    log_download_summary(producer_results, args.dry_run)
-
-    if not args.delete:
-        return 0
-
-    return await delete_unowned_files(
-        storage_backend, mirror_base_path, executor, all_package_files, args.dry_run
-    )

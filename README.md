@@ -135,6 +135,10 @@ Be aware that full syncs likely take hours depending on PyPI's performance and y
 - `bandersnatch delete --help` - Allows you to specify package(s) to be removed from your mirror (*dangerous*)
 - `bandersnatch verify --help` - Crawls your repo and fixes any missed files + deletes any unowned files found (*dangerous*)
 
+`verify --delete` builds a temporary SQLite index of release-file paths before
+removing unreferenced files. For large mirrors, choose a temporary directory
+with enough disk space using `TMPDIR` (or `TEMP` on Windows).
+
 ### Operational notes
 
 #### Case-sensitive filesystem needed
