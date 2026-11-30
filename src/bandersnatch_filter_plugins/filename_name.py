@@ -41,6 +41,7 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
     ]
 
     _windowsPlatformTypes = [
+        "win32",
         ".win32",
         "-win32",
         "win_amd64",
@@ -67,6 +68,25 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
         "manylinux2014_s390x",  # PEP 599
         "-manylinux_",  # PEP 600 (manylinux_<glibc-major>_<glibc-minor>_<arch>)
         "musllinux",  # PEP 656
+    ]
+
+    # Architecture tags, so that a single architecture can be excluded without
+    # excluding every file of its platform (e.g. keep x86_64 manylinux wheels
+    # but drop aarch64 ones).
+    _architectures = [
+        "aarch64",
+        "arm64",
+        "armv7l",
+        "armv6l",
+        "amd64",
+        "x86_64",
+        "i686",
+        "ppc64",
+        "ppc64le",
+        "s390x",
+        "riscv64",
+        "loongarch64",
+        "universal2",
     ]
 
     def initialize_plugin(self) -> None:
@@ -113,6 +133,9 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
                 self._patterns.extend(parse_version(lversion))
 
             # check for platform specific architectures
+            elif lplatform in self._architectures:
+                self._patterns.extend([lplatform])
+
             elif lplatform in self._windowsPlatformTypes:
                 self._patterns.extend([lplatform])
 
