@@ -62,6 +62,11 @@ def _mirror_parser(subparsers: argparse._SubParsersAction) -> None:
         help="Performs a one-time synchronization with the PyPI master server.",
     )
     m.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="List files a sync would download and estimate their size",
+    )
+    m.add_argument(
         "--force-check",
         action="store_true",
         default=False,
@@ -179,6 +184,11 @@ async def async_main(args: argparse.Namespace, config: ConfigParser) -> int:
                 config, args.packages, not args.skip_simple_root
             )
 
+    if args.dry_run:
+        return await bandersnatch.mirror.mirror(
+            config, dry_run=True, force_check=args.force_check
+        )
+
     if args.force_check:
         storage_plugin = next(
             iter(
@@ -239,6 +249,9 @@ def main(loop: asyncio.AbstractEventLoop | None = None) -> int:
         logger.info("Reading configuration file '%s'", config_path)
         config = bandersnatch.configuration.BandersnatchConfig(config_path)
     except ConfigFileNotFound:
+        if args.op == "mirror" and args.dry_run:
+            logger.error("Config file %s is required for a mirror dry run", config_path)
+            return 1
         logger.warning(f"Config file '{args.config}' missing, creating default config.")
         logger.warning("Please review the config file, then run 'bandersnatch' again.")
         bandersnatch.configuration.create_example_config(config_path)

@@ -236,6 +236,28 @@ class Storage:
         If the file exists but content does not match, it is deleted and False
         is returned.
         """
+        return self.check_release_file(
+            path,
+            size=size,
+            upload_time=upload_time,
+            digest=digest,
+            compare_method=compare_method,
+            digest_name=digest_name,
+            dry_run=False,
+        )
+
+    def check_release_file(
+        self,
+        path: PATH_TYPES,
+        *,
+        size: int,
+        upload_time: datetime.datetime,
+        digest: str,
+        compare_method: str = "hash",
+        digest_name: str = "sha256",
+        dry_run: bool = True,
+    ) -> bool:
+        """Check the same download criteria without deleting or repairing files in a dry run."""
         if not self.exists(path):
             return False
 
@@ -245,31 +267,21 @@ class Storage:
                 f"File size mismatch with local file {path}: expected {size} "
                 f"got {actual_size}, will re-download."
             )
-            self.delete_file(path)
-            return False
-        if compare_method == "stat":
-            if self.get_upload_time(path) == upload_time:
+        else:
+            if compare_method == "stat" and self.get_upload_time(path) == upload_time:
                 return True
             existing_hash = self.get_hash(path, digest_name)
-            if existing_hash != digest:
-                logger.info(
-                    "File upload time and checksum mismatch with local "
-                    f"file {path}: expected {digest} got {existing_hash}, "
-                    "will re-download."
-                )
-                self.delete_file(path)
-                return False
-            logger.info(f"Updating file upload time of local file {path}.")
-            self.set_upload_time(path, upload_time)
-            return True
-        existing_hash = self.get_hash(path, digest_name)
-        if existing_hash == digest:
-            return True
-        logger.info(
-            f"File checksum mismatch with local file {path}: expected "
-            f"{digest} got {existing_hash}, will re-download."
-        )
-        self.delete_file(path)
+            if existing_hash == digest:
+                if compare_method == "stat" and not dry_run:
+                    logger.info(f"Updating file upload time of local file {path}.")
+                    self.set_upload_time(path, upload_time)
+                return True
+            logger.info(
+                f"File checksum mismatch with local file {path}: expected "
+                f"{digest} got {existing_hash}, will re-download."
+            )
+        if not dry_run:
+            self.delete_file(path)
         return False
 
     @contextlib.contextmanager

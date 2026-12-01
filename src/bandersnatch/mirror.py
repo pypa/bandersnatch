@@ -7,6 +7,7 @@ import logging
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from json import JSONDecodeError, dump, load
 from pathlib import Path, WindowsPath
 from threading import RLock
@@ -38,6 +39,41 @@ def _is_file_name_too_long(error: Exception) -> bool:
     if error.errno == errno.ENAMETOOLONG:
         return True
     return getattr(error, "winerror", None) == _FILENAME_TOO_LONG_WINERROR
+
+
+@dataclass
+class MirrorPreview:
+    force_check: bool = False
+    projects: int = 0
+    files: int = 0
+    known_bytes: int = 0
+    unknown_sizes: int = 0
+
+    def record(self, project: str, files: dict[str, int | None]) -> None:
+        if not files:
+            return
+        self.projects += 1
+        self.files += len(files)
+        size = sum(value for value in files.values() if value is not None)
+        self.known_bytes += size
+        self.unknown_sizes += sum(value is None for value in files.values())
+        logger.info(
+            "[DRY RUN] %s: %d files (%d known bytes)\n%s",
+            project,
+            len(files),
+            size,
+            "\n".join(sorted(files)),
+        )
+
+    def report(self, incomplete: bool) -> None:
+        logger.info(
+            "[DRY RUN] %s: projects=%d, files=%d, known bytes=%d, files with unknown size=%d",
+            "Incomplete download estimate" if incomplete else "Download estimate",
+            self.projects,
+            self.files,
+            self.known_bytes,
+            self.unknown_sizes,
+        )
 
 
 class Mirror:
@@ -224,6 +260,7 @@ class BandersnatchMirror(Mirror):
         download_mirror: str | None = None,
         download_mirror_no_fallback: bool | None = False,
         simple_format: SimpleFormat | str = "ALL",
+        preview: MirrorPreview | None = None,
     ) -> None:
         super().__init__(master=master, workers=workers)
         self.cleanup = cleanup
@@ -283,7 +320,14 @@ class BandersnatchMirror(Mirror):
             self.root_uri,
             core_metadata=core_metadata_save,
         )
-        self._bootstrap(flock_timeout)
+        self.preview = preview
+        self._resume_todo = True
+        if preview is None:
+            self._bootstrap(flock_timeout)
+        else:
+            self._load()
+            if self._resume_todo:
+                self._validate_todo()
         self._finish_lock = RLock()
 
     @property
@@ -311,7 +355,7 @@ class BandersnatchMirror(Mirror):
         logger.info(f"Current mirror serial: {self.synced_serial}")
         self.need_wrapup = True
 
-        if self.storage_backend.exists(self.todolist):
+        if self._resume_todo and self.storage_backend.exists(self.todolist):
             # We started a sync previously and left a todo list as well as the
             # targeted serial. We'll try to keep going through the todo list
             # and then mark the targeted serial as done
@@ -354,7 +398,7 @@ class BandersnatchMirror(Mirror):
         # (dalley): why? the original author does not remember, and it doesn't seem
         # to make a lot of sense.
         # https://github.com/pypa/bandersnatch/commit/2a8cf8441b97f28eb817042a65a042d680fa527e#r39676370
-        if self.json_save:
+        if self.json_save and self.preview is None:
             json_saved = await loop.run_in_executor(
                 self.storage_backend.executor,
                 self.save_json_metadata,
@@ -371,6 +415,8 @@ class BandersnatchMirror(Mirror):
 
         if self.release_files_save:
             await self.sync_release_files(package)
+        if self.preview is not None:
+            return
 
         await loop.run_in_executor(
             self.storage_backend.executor, self.sync_simple_pages, package
@@ -386,6 +432,9 @@ class BandersnatchMirror(Mirror):
         await self.cleanup_non_pep_503_paths(package)
 
     def finalize_sync(self, sync_index_page: bool = True) -> None:
+        if self.preview is not None:
+            self.preview.report(self.errors)
+            return
         if sync_index_page:
             self.simple_api.sync_index_page(
                 self.need_index_sync, self.webdir, self.synced_serial
@@ -404,7 +453,7 @@ class BandersnatchMirror(Mirror):
                 + "corrupted. Serial will not be saved to disk. "
                 + "Next sync will start from previous serial"
             )
-        elif isinstance(exception, TypeError) or isinstance(exception, ValueError):
+        elif isinstance(exception, (TypeError, ValueError)) and self.preview is None:
             # This occurs for testing or when todolist is corrupt
             pass
         else:
@@ -433,6 +482,10 @@ class BandersnatchMirror(Mirror):
                 # killed e.g. by the timeout wrapper. Just remove it - we'll
                 # just have to do whatever happened since the last successful
                 # sync.
+                if self.preview is not None:
+                    logger.warning("[DRY RUN] Ignoring inconsistent todo list.")
+                    self._resume_todo = False
+                    return
                 logger.error("Removing inconsistent todo list.")
                 self.storage_backend.delete_file(self.todolist)
 
@@ -447,7 +500,7 @@ class BandersnatchMirror(Mirror):
         ``delete_missing_packages`` deletes release blobs and simple API
         pages named by local JSON metadata. Both default to off.
         """
-        if not self.need_wrapup:
+        if not self.need_wrapup or self.preview is not None:
             return
         if self.delete_missing_packages:
             loop = asyncio.get_running_loop()
@@ -709,6 +762,9 @@ class BandersnatchMirror(Mirror):
         return self.storage_backend.PATH_BACKEND(str(self.homedir)) / "generation"
 
     def _reset_mirror_status(self) -> None:
+        if self.preview is not None:
+            self._resume_todo = False
+            return
         for path in [self.statusfile, self.todolist]:
             if path.exists():
                 path.unlink()
@@ -740,10 +796,13 @@ class BandersnatchMirror(Mirror):
             generation = 5
         if generation != CURRENT_GENERATION:
             raise RuntimeError(f"Unknown generation {generation} found")
-        with self.storage_backend.update_safe(
-            self.generationfile, mode="w", encoding="ascii"
-        ) as f:
-            f.write(str(CURRENT_GENERATION))
+        if self.preview is None:
+            with self.storage_backend.update_safe(
+                self.generationfile, mode="w", encoding="ascii"
+            ) as f:
+                f.write(str(CURRENT_GENERATION))
+        elif not self._resume_todo or self.preview.force_check:
+            return
         # Now, actually proceed towards using the status files.
         if not self.statusfile.exists():
             logger.info(f"Status file {self.statusfile} missing. Starting over.")
@@ -836,7 +895,7 @@ class BandersnatchMirror(Mirror):
 
     async def sync_release_files(self, package: Package) -> None:
         """Purge + download files returning files removed + added"""
-        downloaded_files = set()
+        downloaded_files: dict[str, int | None] = {}
         deferred_exception = None
         for release_file in package.release_files:
             release_path, download_urls = self.populate_download_urls(release_file)
@@ -859,9 +918,8 @@ class BandersnatchMirror(Mirror):
                         urlpath=release_path,
                     )
                     if downloaded_file:
-                        downloaded_files.add(
-                            str(downloaded_file.relative_to(self.homedir))
-                        )
+                        path = str(downloaded_file.relative_to(self.homedir))
+                        downloaded_files[path] = int(release_file["size"])
                     # PEP 658/714: mirror the core metadata file that is served
                     # next to its release file when upstream provides a checksum
                     if metadata_digest:
@@ -873,9 +931,10 @@ class BandersnatchMirror(Mirror):
                             urlpath=f"{release_path}.metadata" if release_path else "",
                         )
                         if downloaded_metadata_file:
-                            downloaded_files.add(
-                                str(downloaded_metadata_file.relative_to(self.homedir))
+                            path = str(
+                                downloaded_metadata_file.relative_to(self.homedir)
                             )
+                            downloaded_files[path] = None
                     if downloaded_file or downloaded_metadata_file:
                         break
                 except Exception as e:
@@ -914,10 +973,12 @@ class BandersnatchMirror(Mirror):
                     # keep previous exception, also ignore non-default urls
                     if not deferred_exception and len(download_urls) == (cnt + 1):
                         deferred_exception = e
+        if self.preview is not None:
+            self.preview.record(package.name, downloaded_files)
         if deferred_exception:
             raise deferred_exception  # raise the exception after trying all files
-
-        self.altered_packages[package.name] = downloaded_files
+        if self.preview is None:
+            self.altered_packages[package.name] = set(downloaded_files)
 
     def sync_simple_pages(self, package: Package) -> None:
         logger.info(
@@ -1037,9 +1098,14 @@ class BandersnatchMirror(Mirror):
             path = self._file_url_to_local_path(url)
         loop = asyncio.get_running_loop()
 
+        check_file = (
+            self.storage_backend.check_release_file
+            if self.preview is not None
+            else self.storage_backend.release_file_is_current
+        )
         is_current = await loop.run_in_executor(
             self.storage_backend.executor,
-            lambda: self.storage_backend.release_file_is_current(
+            lambda: check_file(
                 path,
                 size=int(file_size),
                 upload_time=upload_time,
@@ -1050,6 +1116,8 @@ class BandersnatchMirror(Mirror):
         )
         if is_current:
             return None
+        if self.preview is not None:
+            return path
 
         logger.info(f"Downloading: {url}")
         await fetch_and_store(
@@ -1097,6 +1165,8 @@ class BandersnatchMirror(Mirror):
         )
         if is_current:
             return None
+        if self.preview is not None:
+            return path
 
         logger.info(f"Downloading core metadata: {url}")
         await fetch_and_store(
@@ -1222,6 +1292,9 @@ async def mirror(
     config: configparser.ConfigParser,
     specific_packages: list[str] | None = None,
     sync_simple_index: bool = True,
+    *,
+    dry_run: bool = False,
+    force_check: bool = False,
 ) -> int:
     config_values = validate_config_values(config)
 
@@ -1234,7 +1307,7 @@ async def mirror(
     )
 
     diff_full_path: Path | None = None
-    if config_values.diff_file_path:
+    if config_values.diff_file_path and not dry_run:
         diff_full_path = await _setup_diff_file(
             storage_plugin,
             config_values.diff_file_path,
@@ -1284,10 +1357,14 @@ async def mirror(
             download_mirror=config_values.download_mirror,
             download_mirror_no_fallback=config_values.download_mirror_no_fallback,
             simple_format=config_values.simple_format,
+            preview=MirrorPreview(force_check) if dry_run else None,
         )
         changed_packages = await mirror.synchronize(
             specific_packages, sync_simple_index=sync_simple_index
         )
+
+    if dry_run:
+        return int(mirror.errors)
 
     logger.info(f"{len(changed_packages)} packages had changes")
     for package_name, changes in changed_packages.items():
