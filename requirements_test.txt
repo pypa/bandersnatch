@@ -2,7 +2,7 @@ async-timeout==5.0.1
 black==26.10.1
 coverage==7.17.5
 flake8==7.5.0
-flake8-bugbear==26.10.27
+flake8-bugbear==26.11.22
 freezegun==1.5.5
 moto[s3]==5.2.6
 mypy==2.4.1
