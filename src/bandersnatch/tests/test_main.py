@@ -17,6 +17,7 @@ from bandersnatch.simple import InvalidDigestFormat, SimpleFormat
 
 if TYPE_CHECKING:
     from pytest_mock import MockerFixture
+    from s3path import S3Path
 
     from bandersnatch.mirror import BandersnatchMirror
 
@@ -26,9 +27,9 @@ async def empty_dict(*args: Any, **kwargs: Any) -> dict:
 
 
 @pytest.fixture
-def reset_config_singleton() -> None:
+def reset_config_singleton(monkeypatch: pytest.MonkeyPatch) -> None:
     """Reset the singleton BandersnatchConfig instance"""
-    Singleton._instances = {}
+    monkeypatch.setattr(Singleton, "_instances", {})
 
 
 # Use the above fixture for every test function in the current module
@@ -254,3 +255,41 @@ def test_main_force_check_no_status_file(
     assert not status_file.exists()
     assert "Full sync will occur" in caplog.text
     mirror_coro.assert_awaited_once()
+
+
+@pytest.mark.s3
+@pytest.mark.parametrize("force_check", [False, True], ids=["incremental", "forced"])
+def test_mirror_uses_s3_serial(
+    tmp_path: Path,
+    s3_mock: "S3Path",
+    reset_storage_plugins: None,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: "MockerFixture",
+    force_check: bool,
+) -> None:
+    config_path = tmp_path / "bandersnatch.conf"
+    config_path.write_text(
+        f"[mirror]\ndirectory = {s3_mock}\nstorage-backend = s3\n"
+        "[s3]\nregion_name = us-east-1\n"
+    )
+    (s3_mock / "generation").write_text("5")
+    (s3_mock / "status").write_text("12345")
+    all_packages = mocker.patch(
+        "bandersnatch.master.Master.all_packages", return_value={}
+    )
+    changes = mocker.patch(
+        "bandersnatch.master.Master.changed_packages", return_value={}
+    )
+    argv = ["bandersnatch", "-c", str(config_path), "mirror"]
+    if force_check:
+        argv.append("--force-check")
+    monkeypatch.setattr(sys, "argv", argv)
+
+    assert main() == 0
+
+    if force_check:
+        all_packages.assert_awaited_once_with()
+        changes.assert_not_awaited()
+    else:
+        changes.assert_awaited_once_with(12345)
+        all_packages.assert_not_awaited()

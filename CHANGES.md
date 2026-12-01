@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- Reset the saved S3 serial when running `mirror --force-check` so an existing serial no longer causes an incremental sync. `PR #2417`
+
 # 8.2.2
 
 ## New Features
