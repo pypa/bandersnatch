@@ -578,3 +578,32 @@ none:match-null:release_file.filename =
         )
         pkg = _release_files(*filenames)
         assert _filter_release_filenames(pkg, search=search) == kept
+
+
+@pytest.mark.parametrize(
+    ("tag", "keywords", "kept"),
+    [
+        ("none:", None, True),
+        ("none:match-null:", None, True),
+        ("none:not-null:", None, False),
+        ("none:match-null:", "deprecated", False),
+        ("none:not-null:", "stable", True),
+    ],
+)
+def test__regex_project__none_mode_honors_null_tags(
+    reset_regex_metadata_filters: None, tag: str, keywords: str | None, kept: bool
+) -> None:
+    mock_config(f"""\
+[plugins]
+enabled =
+    regex_project_metadata
+
+[regex_project_metadata]
+{tag}info.keywords =
+    deprecated
+""")
+
+    plugins = bandersnatch.filter.LoadedFilters().filter_metadata_plugins()
+    pkg = Package("foo", 1)
+    pkg._metadata = {"info": {"name": "foo", "keywords": keywords}, "releases": {}}
+    assert pkg.filter_metadata(plugins) is kept
