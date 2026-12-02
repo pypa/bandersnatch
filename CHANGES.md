@@ -3,6 +3,7 @@
 ## New Features
 
 - Add `mirror --dry-run` to list pending downloads by project and estimate their size without changing the mirror. `PR #2426`
+- Allow `exclude_platform` to exclude a single architecture tag (e.g. `win32`), in addition to full platform names. `PR #2416`
 
 ## Bug Fixes
 
