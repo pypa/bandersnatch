@@ -1,4 +1,7 @@
 import logging
+import re
+
+from packaging.utils import InvalidWheelFilename, parse_wheel_filename
 
 from bandersnatch.filter import FilterReleaseFilePlugin
 from bandersnatch.utils import parse_version
@@ -15,6 +18,7 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
 
     _patterns: list[str] = []
     _packagetypes: list[str] = []
+    _architectures_excluded: list[str] = []
 
     _pythonversions = [
         "py2",
@@ -41,7 +45,6 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
     ]
 
     _windowsPlatformTypes = [
-        "win32",
         ".win32",
         "-win32",
         "win_amd64",
@@ -70,9 +73,11 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
         "musllinux",  # PEP 656
     ]
 
-    # Architecture tags, so that a single architecture can be excluded without
-    # excluding every file of its platform (e.g. keep x86_64 manylinux wheels
-    # but drop aarch64 ones).
+    # Architecture keywords, so that a single architecture can be excluded
+    # without excluding every file of its platform (e.g. keep x86_64 manylinux
+    # wheels but drop aarch64 ones). They match the architecture at the end of
+    # a platform tag on any OS, never a substring of the filename, so e.g.
+    # `ppc64` does not match `ppc64le` and a project named `aarch64-tools` is kept.
     _architectures = [
         "aarch64",
         "arm64",
@@ -87,13 +92,14 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
         "riscv64",
         "loongarch64",
         "universal2",
+        "win32",
     ]
 
     def initialize_plugin(self) -> None:
         """
         Initialize the plugin reading patterns from the config.
         """
-        if self._patterns or self._packagetypes:
+        if self._patterns or self._packagetypes or self._architectures_excluded:
             logger.debug(
                 "Skipping initialization of Exclude Platform plugin. "
                 + "Already initialized"
@@ -134,7 +140,7 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
 
             # check for platform specific architectures
             elif lplatform in self._architectures:
-                self._patterns.extend([lplatform])
+                self._architectures_excluded.append(lplatform)
 
             elif lplatform in self._windowsPlatformTypes:
                 self._patterns.extend([lplatform])
@@ -142,7 +148,14 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
             elif lplatform in self._linuxPlatformTypes:
                 self._patterns.extend([lplatform])
 
-        logger.info(f"Initialized {self.name} plugin with {self._patterns!r}")
+        logger.info(
+            f"Initialized {self.name} plugin with {self._patterns!r}"
+            + (
+                f" and architectures {self._architectures_excluded!r}"
+                if self._architectures_excluded
+                else ""
+            )
+        )
 
     def filter(self, metadata: dict) -> bool:
         """
@@ -180,4 +193,32 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
             if i in fn:
                 return True
 
-        return False
+        return any(
+            self._matches_architecture(fn, arch)
+            for arch in self._architectures_excluded
+        )
+
+    @staticmethod
+    def _matches_architecture(filename: str, arch: str) -> bool:
+        """
+        Check whether a release file is built for ``arch``.
+
+        Wheels are matched on the architecture at the end of each platform tag
+        (``manylinux_2_17_aarch64``, ``macosx_11_0_arm64``, ``win_amd64``,
+        ``win32``). Other binary files (eggs, ``bdist_dumb``, installers) have
+        no parseable tag, so the architecture must be a whole ``-``/``_``/``.``
+        delimited token after the project name. A substring is never enough.
+        """
+        if filename.endswith(".whl"):
+            try:
+                _, _, _, tags = parse_wheel_filename(filename)
+            except InvalidWheelFilename:
+                pass
+            else:
+                return any(
+                    tag.platform == arch or tag.platform.endswith(f"_{arch}")
+                    for tag in tags
+                )
+        # Skip the project name, which comes before the first "-"
+        _, _, rest = filename.partition("-")
+        return re.search(rf"(?<=[-_.]){re.escape(arch)}(?=[-_.]|$)", rest) is not None
