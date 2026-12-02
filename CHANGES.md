@@ -1,7 +1,13 @@
 # Unreleased
 
+## New Features
+
+- Add `mirror --dry-run` to list pending downloads by project and estimate their size without changing the mirror. `PR #2426`
+
 ## Bug Fixes
 
+- Honor `match-null` and `not-null` in `none:` regex metadata filters. A missing or null field now passes under `none:` and `none:match-null:` (the default), instead of always being filtered out. Use `none:not-null:` to keep the old behavior of dropping projects and files whose field is null. `PR #2427`
+- Reset the saved S3 serial when running `mirror --force-check` so an existing serial no longer causes an incremental sync. `PR #2417`
 - Reduce memory usage during `verify --delete` by indexing release-file paths in a temporary SQLite database and limiting the number of pending deletions. `PR #2418`
 
 # 8.2.2

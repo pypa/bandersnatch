@@ -87,6 +87,12 @@ What governs merging them:
   `gh pr update-branch <next> --rebase` (or comment `@dependabot rebase`), wait for **all** of
   that PR's checks to go green (see the policy below — not just the required three), then merge
   the next.
+- **Don't use `mergeStateStatus` to decide whether to rebase.** Right after a merge, GitHub reports
+  the next PR as `UNKNOWN` rather than `BEHIND` while it recomputes, and `--admin` skips the strict
+  up-to-date check, so a stale PR merges without warning. Check the compare API instead, and
+  rebase unless it returns `0`:
+  `gh api repos/pypa/bandersnatch/compare/main...<head-sha> -q .behind_by`.
+  Then merge only the commit that passed: `gh pr merge <n> --squash --admin --match-head-commit <head-sha>`.
 - Dependabot PRs carry the **`skip news`** label, which is what lets the `Changelog Entry Check`
   workflow pass without a `CHANGES.md` entry. Dependency bumps do not get changelog entries.
 - Triage the batch with:

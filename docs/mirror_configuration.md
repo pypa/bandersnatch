@@ -37,6 +37,12 @@ stop-on-error = false
 
 This will mirror index files and package release files from PyPI and store the mirror in `/srv/pypi`. Add configuration for [mirror filtering plugins][filter-plugins] to optionally filter what packages are mirrored in a variety of ways.
 
+### Preview a mirror sync
+
+Run `bandersnatch -c bandersnatch.conf mirror --dry-run` to see which files a sync would download. The log lists their mirror-relative paths grouped by project, followed by the project count, file count and estimated download size in bytes. Core metadata files count toward the file total, but PyPI does not publish their sizes. The summary reports how many files have unknown sizes. The estimate covers downloads, including replacements, and excludes generated indexes and local JSON files.
+
+The preview uses the configured filters, saved serial, pending todo list and file comparison method. It reads upstream index and project metadata and may read existing artifacts to check their hashes. A new mirror or a `--force-check` preview can therefore take time. The preview leaves mirror files, state and the configured `diff-file` untouched. To keep the manifest, redirect the log to a file.
+
 ### Alternative Download Source
 
 It is possible to download metadata from one repository, but package release files from another:

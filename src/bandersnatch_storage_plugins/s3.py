@@ -499,7 +499,7 @@ class S3Storage(StoragePlugin):
             return None
         return datetime.datetime.fromtimestamp(ts, datetime.UTC)
 
-    def release_file_is_current(
+    def check_release_file(
         self,
         path: PATH_TYPES,
         *,
@@ -508,6 +508,7 @@ class S3Storage(StoragePlugin):
         digest: str,
         compare_method: str = "hash",
         digest_name: str = "sha256",
+        dry_run: bool = True,
     ) -> bool:
         if not isinstance(path, self.PATH_BACKEND):
             path = self.create_path_backend(path)
@@ -530,12 +531,12 @@ class S3Storage(StoragePlugin):
             digest=digest,
             compare_method=compare_method,
             digest_name=digest_name,
-            backfill=True,
+            backfill=not dry_run,
             refresh_stale_metadata=True,
         )
         if status is ReleaseFileStatus.CURRENT:
             return True
-        if status is ReleaseFileStatus.MISMATCH:
+        if status is ReleaseFileStatus.MISMATCH and not dry_run:
             logger.info(f"File mismatch with local file {path}, will re-download.")
             self.delete_file(path)
         return False
