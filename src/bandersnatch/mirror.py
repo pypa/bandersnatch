@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import unquote, urlparse
 
 from filelock import Timeout
+from humanfriendly import format_size
 
 from . import utils
 from .configuration import validate_config_values
@@ -57,21 +58,27 @@ class MirrorPreview:
         size = sum(value for value in files.values() if value is not None)
         self.known_bytes += size
         self.unknown_sizes += sum(value is None for value in files.values())
+        count = len(files)
         logger.info(
-            "[DRY RUN] %s: %d files (%d known bytes)\n%s",
+            "[DRY RUN] %s: %d file%s (%s known)",
             project,
-            len(files),
-            size,
-            "\n".join(sorted(files)),
+            count,
+            "" if count == 1 else "s",
+            format_size(size, binary=True),
         )
+        # One record per path so a redirected log is a greppable manifest.
+        for path in sorted(files):
+            logger.info("[DRY RUN]   %s", path)
 
     def report(self, incomplete: bool) -> None:
         logger.info(
-            "[DRY RUN] %s: projects=%d, files=%d, known bytes=%d, files with unknown size=%d",
+            "[DRY RUN] %s: projects=%d, files=%d, known bytes=%d (%s), "
+            "files with unknown size=%d",
             "Incomplete download estimate" if incomplete else "Download estimate",
             self.projects,
             self.files,
             self.known_bytes,
+            format_size(self.known_bytes, binary=True),
             self.unknown_sizes,
         )
 

@@ -261,11 +261,12 @@ class Storage:
         if not self.exists(path):
             return False
 
+        action = "would re-download" if dry_run else "will re-download"
         actual_size = self.get_file_size(path)
         if actual_size != size:
             logger.info(
                 f"File size mismatch with local file {path}: expected {size} "
-                f"got {actual_size}, will re-download."
+                f"got {actual_size}, {action}."
             )
         else:
             if compare_method == "stat" and self.get_upload_time(path) == upload_time:
@@ -278,7 +279,7 @@ class Storage:
                 return True
             logger.info(
                 f"File checksum mismatch with local file {path}: expected "
-                f"{digest} got {existing_hash}, will re-download."
+                f"{digest} got {existing_hash}, {action}."
             )
         if not dry_run:
             self.delete_file(path)

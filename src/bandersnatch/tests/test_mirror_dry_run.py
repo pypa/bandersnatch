@@ -100,13 +100,19 @@ def test_preview_mirror(
     metadata.assert_has_awaits(
         [call("filtered-meta", serial=11), call("foo", serial=9)], any_order=True
     )
-    assert str(corrupt.relative_to(root)) + "\n" in caplog.text
-    assert str(corrupt.relative_to(root)) + ".metadata" in caplog.text
-    assert "[DRY RUN] foo: 2 files" in caplog.text
+    # Each pending path is its own log record, so a redirected log is a manifest.
+    messages = [r.getMessage() for r in caplog.records]
+    corrupt_path = str(corrupt.relative_to(root))
+    assert f"[DRY RUN]   {corrupt_path}" in messages
+    assert f"[DRY RUN]   {corrupt_path}.metadata" in messages
+    assert "[DRY RUN] foo: 2 files (12.06 KiB known)" in messages
     assert (
-        "projects=1, files=2, known bytes=12345, files with unknown size=1"
-        in caplog.text
+        "projects=1, files=2, known bytes=12345 (12.06 KiB), "
+        "files with unknown size=1" in caplog.text
     )
+    # A dry run reports what a real sync would do, not what it is doing.
+    assert "would re-download" in caplog.text
+    assert "will re-download" not in caplog.text
     assert "excluded.whl" not in caplog.text
     assert "filtered-file.whl" not in caplog.text
     assert {p: p.stat().st_mtime_ns for p in root.rglob("*")} == before
