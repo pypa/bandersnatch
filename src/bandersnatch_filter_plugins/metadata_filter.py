@@ -157,6 +157,8 @@ class RegexFilter(Filter):
     def _match_none_patterns(
         self, key: str, values: list[str], nulls_match: bool = True
     ) -> bool:
+        if not values:
+            return nulls_match
         return not self._match_any_patterns(key, values)
 
 

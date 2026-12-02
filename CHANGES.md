@@ -2,6 +2,7 @@
 
 ## Bug Fixes
 
+- Honor `match-null` and `not-null` in `none:` regex metadata filters. A missing or null field now passes under `none:` and `none:match-null:` (the default), instead of always being filtered out. Use `none:not-null:` to keep the old behavior of dropping projects and files whose field is null. `PR #2427`
 - Reset the saved S3 serial when running `mirror --force-check` so an existing serial no longer causes an incremental sync. `PR #2417`
 
 # 8.2.2
