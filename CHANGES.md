@@ -1,5 +1,7 @@
 # Unreleased
 
+# 8.3.0
+
 ## New Features
 
 - Add `mirror --dry-run` to list pending downloads by project and estimate their size without changing the mirror. `PR #2426`
