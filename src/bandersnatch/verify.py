@@ -172,7 +172,11 @@ class _FileIndex:
         connection.execute("PRAGMA locking_mode = EXCLUSIVE")
         connection.execute("PRAGMA cache_size = -65536")  # 64 MiB
         connection.execute("CREATE TABLE owned (h INTEGER PRIMARY KEY)")
-        connection.execute("CREATE TABLE unowned (path BLOB PRIMARY KEY) WITHOUT ROWID")
+        unowned_schema = "CREATE TABLE unowned (path BLOB PRIMARY KEY)"
+        # SQLite 3.8.2 added WITHOUT ROWID, which stores the full paths once.
+        if sqlite3.sqlite_version_info >= (3, 8, 2):
+            unowned_schema += " WITHOUT ROWID"
+        connection.execute(unowned_schema)
         connection.execute("BEGIN")
 
     def extend(self, paths: Iterable[PATH_TYPES]) -> None:

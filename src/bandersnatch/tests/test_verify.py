@@ -367,6 +367,20 @@ async def test_delete_unowned_files_keeps_hash_collisions(
     assert unowned.read_bytes() == b"unowned release"
 
 
+def test_file_index_supports_legacy_sqlite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bandersnatch.verify.sqlite3, "sqlite_version_info", (3, 7, 15))
+    owned = tmp_path / "owned"
+    unowned = tmp_path / "unowned"
+
+    with bandersnatch.verify._file_index([owned]) as index:
+        assert index.record_unowned([owned, unowned, unowned]) == 1
+        row = index.connection.execute("SELECT rowid FROM unowned").fetchone()
+        assert row == (1,)
+        assert list(index.unowned()) == [str(unowned)]
+
+
 @pytest.mark.asyncio
 async def test_delete_unowned_files_incomplete_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
