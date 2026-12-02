@@ -1,9 +1,13 @@
+import asyncio
 import configparser
 import json
 import logging
 import os
+import sqlite3
 import sys
+import tempfile
 import unittest.mock as mock
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from shutil import rmtree
@@ -342,6 +346,146 @@ async def test_delete_unowned_files(caplog: pytest.LogCaptureFixture) -> None:
     deleted_path = fm.mirror_base / "web/packages/8f/1a/6969/black-2018.6.9.tar.gz"
     assert not deleted_path.exists()
     fm.clean_up()
+
+
+@pytest.mark.asyncio
+async def test_delete_unowned_files_keeps_hash_collisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = _make_fs_storage(tmp_path)
+    packages = tmp_path / "web" / "packages"
+    owned = packages / "aa" / "bb" / "release-1.0.tar.gz"
+    unowned = packages / "cc" / "dd" / owned.name
+    for path, data in ((owned, b"referenced release"), (unowned, b"unowned release")):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+    monkeypatch.setattr(bandersnatch.verify, "_path_key", lambda _: 42, raising=False)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        await delete_unowned_files(storage, tmp_path, executor, [owned], False)
+
+    assert owned.read_bytes() == b"referenced release"
+    assert unowned.read_bytes() == b"unowned release"
+
+
+def test_file_index_supports_legacy_sqlite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 7, 15))
+    owned = tmp_path / "owned"
+    unowned = tmp_path / "unowned"
+
+    with bandersnatch.verify._file_index([owned]) as index:
+        assert index.record_unowned([owned, unowned, unowned]) == 1
+        row = index.connection.execute("SELECT rowid FROM unowned").fetchone()
+        assert row == (1,)
+        assert list(index.unowned()) == [str(unowned)]
+
+
+@pytest.mark.asyncio
+async def test_delete_unowned_files_incomplete_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = _make_fs_storage(tmp_path)
+    attempted = mock.Mock()
+
+    def interrupted_scan(packages_path: PATH_TYPES) -> Iterator[Path]:
+        for i in range(600):
+            yield tmp_path / str(i)
+        raise OSError("interrupted listing")
+
+    monkeypatch.setattr(storage, "iter_package_files", interrupted_scan)
+    monkeypatch.setattr(storage, "delete_package_file", attempted)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with pytest.raises(OSError, match="interrupted listing"):
+            await delete_unowned_files(storage, tmp_path, executor, [], False)
+    attempted.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_delete_unowned_files_attempts_all_unowned_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = _make_fs_storage(tmp_path)
+    owned = tmp_path / "owned"
+    orphans = [tmp_path / f"{i:03d}" for i in range(600)]
+    stored = [owned, *orphans, orphans[1]]
+    monkeypatch.setattr(storage, "iter_package_files", lambda _: iter(stored))
+    attempted: list[Path] = []
+    loop = asyncio.get_running_loop()
+    submit = loop.run_in_executor
+    pending: set[asyncio.Future] = set()
+    peak = 0
+
+    def track_pending(*args: Any) -> asyncio.Future:
+        nonlocal peak
+        future = submit(*args)
+        pending.add(future)
+        future.add_done_callback(pending.discard)
+        peak = max(peak, len(pending))
+        return future
+
+    monkeypatch.setattr(loop, "run_in_executor", track_pending)
+
+    def delete(path: Path) -> None:
+        attempted.append(path)
+        if path == orphans[0]:
+            raise PermissionError("in use")
+
+    monkeypatch.setattr(storage, "delete_package_file", delete)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        with pytest.raises(PermissionError, match="in use"):
+            await delete_unowned_files(storage, tmp_path, executor, [owned], False)
+    assert sorted(attempted) == orphans
+    assert peak < len(orphans)
+
+
+@pytest.mark.asyncio
+async def test_delete_unowned_files_with_tempdir_in_mirror(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = _make_fs_storage(tmp_path)
+    packages = tmp_path / "web" / "packages"
+    scratch = packages / "scratch"
+    scratch.mkdir(parents=True)
+    orphan = scratch / "old file"
+    orphan.touch()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    delete = mock.Mock()
+    monkeypatch.setattr(storage, "delete_package_file", delete)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        await delete_unowned_files(storage, tmp_path, executor, [], False)
+    delete.assert_called_once_with(orphan)
+
+
+@pytest.mark.asyncio
+async def test_verify_joins_consumers_on_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _verify_mirror_config(tmp_path, verifiers="2")
+    storage = _make_fs_storage(tmp_path)
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def verify_package(
+        master: Master, config: Any, storage: Any, name: str, *args: Any, **kwargs: Any
+    ) -> None:
+        if name == "broken":
+            await started.wait()
+            raise ValueError("broken metadata")
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(bandersnatch.verify, "verify", verify_package)
+    with pytest.raises(ValueError, match="broken metadata"):
+        await verify_producer(
+            mock.Mock(), config, storage, [], tmp_path, ["broken", "slow"], mock.Mock()
+        )
+    assert stopped.is_set()
 
 
 @pytest.mark.asyncio
