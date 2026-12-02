@@ -14,6 +14,7 @@ from bandersnatch_filter_plugins import filename_name
 def reset_platform_filter() -> None:
     filename_name.ExcludePlatformFilter._patterns = []
     filename_name.ExcludePlatformFilter._packagetypes = []
+    filename_name.ExcludePlatformFilter._architectures_excluded = []
 
 
 _MULTI_PLATFORM_CONFIG = """\

@@ -3,6 +3,7 @@
 ## New Features
 
 - Add `mirror --dry-run` to list pending downloads by project and estimate their size without changing the mirror. `PR #2426`
+- Allow `exclude_platform` to exclude a single CPU architecture (e.g. `aarch64`, `win32`, `universal2`) instead of a whole platform. Architecture keywords match only a file's platform tag, so `ppc64` does not exclude `ppc64le` and project names are never matched. See the filtering docs for how each OS names its architectures. `PR #2416`
 
 ## Bug Fixes
 

@@ -236,6 +236,36 @@ Available platforms are:
 - `freebsd`
 - `linux`
 
+To exclude a single CPU architecture without excluding the rest of its platform, use an architecture keyword:
+
+- `aarch64`, `arm64`, `armv6l`, `armv7l`
+- `amd64`, `x86_64`, `i686`, `win32`
+- `ppc64`, `ppc64le`, `s390x`, `riscv64`, `loongarch64`
+- `universal2`
+
+```ini
+[blocklist]
+platforms =
+    aarch64
+    win32
+```
+
+An architecture keyword matches the architecture at the end of a file's platform tag (e.g. `manylinux_2_17_aarch64`, `macosx_11_0_arm64`, `win_amd64`), never a substring of the filename. So `ppc64` does not exclude `ppc64le` files, and a project whose name contains a keyword is unaffected. Pure wheels (`py3-none-any`) and source distributions are never excluded.
+
+Keywords apply on **every** OS that uses that name, and each OS names the same chip differently:
+
+| Keyword      | Linux       | macOS                  | Windows                  |
+| ------------ | ----------- | ---------------------- | ------------------------ |
+| `x86_64`     | `*_x86_64`  | `macosx_*_x86_64`      | — (Windows uses `amd64`) |
+| `amd64`      | —           | —                      | `win_amd64`              |
+| `aarch64`    | `*_aarch64` | — (macOS uses `arm64`) | —                        |
+| `arm64`      | —           | `macosx_*_arm64`       | `win_arm64`              |
+| `i686`       | `*_i686`    | —                      | — (Windows uses `win32`) |
+| `win32`      | —           | —                      | `win32`                  |
+| `universal2` | —           | `macosx_*_universal2`  | —                        |
+
+To drop all 64-bit ARM builds, list both `aarch64` and `arm64`. To drop all 64-bit x86 builds, list both `x86_64` and `amd64`.
+
 Available python versions are:
 
 - `py2`, `py2.4` ~ `py2.7`
