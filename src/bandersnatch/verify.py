@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import concurrent.futures
 import datetime
+import hashlib
 import json
 import logging
 import sqlite3
@@ -151,30 +152,51 @@ async def get_latest_json(
             json_path.unlink()
 
 
+def _path_key(path: str) -> int:
+    # A collision with an owned path can only keep an unowned file.
+    return int.from_bytes(
+        hashlib.blake2b(path.encode("utf-8", "surrogatepass"), digest_size=8).digest(),
+        "big",
+        signed=True,
+    )
+
+
 class _FileIndex:
     """Keep mirror-wide file ownership on disk until the storage scan completes."""
 
     def __init__(self, connection: sqlite3.Connection, directory: Path) -> None:
         self.connection = connection
         self.directory = directory
-        connection.execute(
-            "CREATE TABLE files (path BLOB PRIMARY KEY, owned INTEGER) WITHOUT ROWID"
-        )
-
-    def record(self, paths: Iterable[PATH_TYPES], owned: bool) -> int:
-        # UTF-8 with surrogatepass preserves both Python's path ordering and
-        # filenames that the system decoded with surrogateescape.
-        rows = ((str(path).encode("utf-8", "surrogatepass"), owned) for path in paths)
-        return self.connection.executemany(
-            "INSERT OR IGNORE INTO files VALUES (?, ?)", rows
-        ).rowcount
+        connection.execute("PRAGMA journal_mode = OFF")
+        connection.execute("PRAGMA synchronous = OFF")
+        connection.execute("PRAGMA locking_mode = EXCLUSIVE")
+        connection.execute("PRAGMA cache_size = -65536")  # 64 MiB
+        connection.execute("CREATE TABLE owned (h INTEGER PRIMARY KEY)")
+        connection.execute("CREATE TABLE unowned (path BLOB PRIMARY KEY) WITHOUT ROWID")
+        connection.execute("BEGIN")
 
     def extend(self, paths: Iterable[PATH_TYPES]) -> None:
-        self.record(paths, owned=True)
+        self.connection.executemany(
+            "INSERT OR IGNORE INTO owned VALUES (?)",
+            ((_path_key(str(path)),) for path in paths),
+        )
+
+    def record_unowned(self, paths: Iterable[PATH_TYPES]) -> int:
+        # UTF-8 with surrogatepass preserves both Python's path ordering and
+        # filenames that the system decoded with surrogateescape.
+        rows = (
+            (path.encode("utf-8", "surrogatepass"), _path_key(path))
+            for path in map(str, paths)
+        )
+        return self.connection.executemany(
+            "INSERT OR IGNORE INTO unowned "
+            "SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM owned WHERE h = ?2)",
+            rows,
+        ).rowcount
 
     def unowned(self) -> Iterator[str]:
         for (path,) in self.connection.execute(
-            "SELECT path FROM files WHERE owned = 0 ORDER BY path"
+            "SELECT path FROM unowned ORDER BY path"
         ):
             yield path.decode("utf-8", "surrogatepass")
 
@@ -186,8 +208,8 @@ class _FileIndex:
             packages_root = packages_path.resolve()
             scratch = self.directory.resolve()
             if scratch.is_relative_to(packages_root):
-                # Keep the active database and journal out of the release-file
-                # scan even if TMPDIR is inside a filesystem mirror.
+                # Keep this run's scratch files out of the release-file scan
+                # even if TMPDIR is inside a filesystem mirror.
                 excluded = packages_path / scratch.relative_to(packages_root)
                 return (
                     path for path in files if not Path(path).is_relative_to(excluded)
@@ -202,7 +224,9 @@ def _file_index(paths: Sequence[PATH_TYPES] | _FileIndex = ()) -> Iterator[_File
         return
 
     with TemporaryDirectory(prefix="bandersnatch-verify-") as directory:
-        with closing(sqlite3.connect(Path(directory) / "files.db")) as connection:
+        with closing(
+            sqlite3.connect(Path(directory) / "files.db", autocommit=True)
+        ) as connection:
             index = _FileIndex(connection, Path(directory))
             index.extend(paths)
             yield index
@@ -227,7 +251,11 @@ async def delete_unowned_files(
         stored = batched(index.stored_files(storage_backend, packages_path), batch_size)
         unowned_count = 0
         while batch := await loop.run_in_executor(executor, next, stored, ()):
-            unowned_count += index.record(batch, owned=False)
+            unowned_count += index.record_unowned(batch)
+
+        # A failed build discards the scratch index. Commit the complete
+        # index before using it to decide which files to delete.
+        index.connection.execute("COMMIT")
 
         logger.info(f"We have {owned_count} files. {unowned_count} unowned files")
         if not unowned_count:

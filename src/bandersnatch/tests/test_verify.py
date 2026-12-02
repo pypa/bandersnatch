@@ -348,6 +348,26 @@ async def test_delete_unowned_files(caplog: pytest.LogCaptureFixture) -> None:
 
 
 @pytest.mark.asyncio
+async def test_delete_unowned_files_keeps_hash_collisions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = _make_fs_storage(tmp_path)
+    packages = tmp_path / "web" / "packages"
+    owned = packages / "aa" / "bb" / "release-1.0.tar.gz"
+    unowned = packages / "cc" / "dd" / owned.name
+    for path, data in ((owned, b"referenced release"), (unowned, b"unowned release")):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(data)
+    monkeypatch.setattr(bandersnatch.verify, "_path_key", lambda _: 42, raising=False)
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        await delete_unowned_files(storage, tmp_path, executor, [owned], False)
+
+    assert owned.read_bytes() == b"referenced release"
+    assert unowned.read_bytes() == b"unowned release"
+
+
+@pytest.mark.asyncio
 async def test_delete_unowned_files_incomplete_scan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
