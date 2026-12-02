@@ -1,5 +1,9 @@
 # Unreleased
 
+## New Features
+
+- Add `mirror --dry-run` to list pending downloads by project and estimate their size without changing the mirror. `PR #2426`
+
 ## Bug Fixes
 
 - Honor `match-null` and `not-null` in `none:` regex metadata filters. A missing or null field now passes under `none:` and `none:match-null:` (the default), instead of always being filtered out. Use `none:not-null:` to keep the old behavior of dropping projects and files whose field is null. `PR #2427`
