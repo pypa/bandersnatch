@@ -5,7 +5,6 @@ import datetime
 import hashlib
 import json
 import logging
-import sqlite3
 import sys
 from argparse import Namespace
 from asyncio.queues import Queue
@@ -16,6 +15,7 @@ from dataclasses import dataclass
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 import aiohttp
@@ -27,6 +27,9 @@ from .mirror import fetch_and_store
 from .package import Package
 from .storage import PATH_TYPES, FileSpec, Storage, storage_backend_plugins
 from .utils import convert_url_to_path, find_core_metadata_digest
+
+if TYPE_CHECKING:
+    import sqlite3
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +167,12 @@ def _path_key(path: str) -> int:
 class _FileIndex:
     """Keep mirror-wide file ownership on disk until the storage scan completes."""
 
-    def __init__(self, connection: sqlite3.Connection, directory: Path) -> None:
+    def __init__(
+        self,
+        connection: "sqlite3.Connection",
+        directory: Path,
+        sqlite_version: tuple[int, int, int],
+    ) -> None:
         self.connection = connection
         self.directory = directory
         connection.execute("PRAGMA journal_mode = OFF")
@@ -174,7 +182,7 @@ class _FileIndex:
         connection.execute("CREATE TABLE owned (h INTEGER PRIMARY KEY)")
         unowned_schema = "CREATE TABLE unowned (path BLOB PRIMARY KEY)"
         # SQLite 3.8.2 added WITHOUT ROWID, which stores the full paths once.
-        if sqlite3.sqlite_version_info >= (3, 8, 2):
+        if sqlite_version >= (3, 8, 2):
             unowned_schema += " WITHOUT ROWID"
         connection.execute(unowned_schema)
         connection.execute("BEGIN")
@@ -227,11 +235,13 @@ def _file_index(paths: Sequence[PATH_TYPES] | _FileIndex = ()) -> Iterator[_File
         yield paths
         return
 
+    import sqlite3
+
     with TemporaryDirectory(prefix="bandersnatch-verify-") as directory:
         with closing(
             sqlite3.connect(Path(directory) / "files.db", autocommit=True)
         ) as connection:
-            index = _FileIndex(connection, Path(directory))
+            index = _FileIndex(connection, Path(directory), sqlite3.sqlite_version_info)
             index.extend(paths)
             yield index
 

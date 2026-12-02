@@ -3,6 +3,7 @@ import configparser
 import json
 import logging
 import os
+import sqlite3
 import sys
 import tempfile
 import unittest.mock as mock
@@ -370,7 +371,7 @@ async def test_delete_unowned_files_keeps_hash_collisions(
 def test_file_index_supports_legacy_sqlite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(bandersnatch.verify.sqlite3, "sqlite_version_info", (3, 7, 15))
+    monkeypatch.setattr(sqlite3, "sqlite_version_info", (3, 7, 15))
     owned = tmp_path / "owned"
     unowned = tmp_path / "unowned"
 
