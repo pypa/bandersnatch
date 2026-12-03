@@ -1,3 +1,4 @@
+import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
@@ -36,7 +37,7 @@ max_package_size = 1G
     assert plugin.initialized
 
 
-def test__filter__size__only() -> None:
+def test__filter__size__only(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
     mock_config("""\
 [plugins]
 enabled =
@@ -46,23 +47,28 @@ enabled =
 max_package_size = 2K
 """)
 
-    mirror = BandersnatchMirror(Path("."), Master(url="https://foo.bar.com"))
+    mirror = BandersnatchMirror(tmp_path, Master(url="https://foo.bar.com"))
+    filters = mirror.filters.filter_metadata_plugins()
 
-    # Test that under-sized project is allowed
+    # The limit is inclusive.
     pkg = Package("foo", 1)
     pkg._metadata = {
         "info": {"name": "foo"},
-        "releases": {"1.2.0": [{"size": 1024}], "1.2.1": {}},
+        "releases": {"1.2.0": [{"size": 1024}], "1.2.1": [{"size": 1024}]},
     }
-    assert pkg.filter_metadata(mirror.filters.filter_metadata_plugins()) is True
+    with caplog.at_level(logging.DEBUG, logger="bandersnatch"):
+        caplog.clear()
+        assert pkg.filter_metadata(filters) is True
+        assert caplog.messages == []
 
-    # Test that over-sized project is blocked
-    pkg = Package("foo", 1)
-    pkg._metadata = {
-        "info": {"name": "foo"},
-        "releases": {"1.2.0": [{"size": 1024}], "1.2.1": [{"size": 1025}]},
-    }
-    assert pkg.filter_metadata(mirror.filters.filter_metadata_plugins()) is False
+        # Every file is under the limit, but the sum is over.
+        pkg._metadata["releases"]["1.2.1"][0]["size"] = 1025
+        assert pkg.filter_metadata(filters) is False
+
+    assert caplog.messages == [
+        "Skipping project foo because its total release file size is 2049 bytes, "
+        "above the size_project_metadata limit of 2048 bytes"
+    ]
 
 
 def test__filter__size__or__allowlist() -> None:

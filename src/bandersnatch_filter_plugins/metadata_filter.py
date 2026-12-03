@@ -271,7 +271,18 @@ class SizeProjectMetadataFilter(FilterMetadataPlugin, AllowListProject):
             for file in release:
                 total_size += file["size"]
 
-        return total_size <= self.max_package_size
+        if total_size <= self.max_package_size:
+            return True
+
+        logger.debug(
+            "Skipping project %s because its total release file size is %d bytes, "
+            "above the %s limit of %d bytes",
+            metadata.get("info", {}).get("name", "<unknown>"),
+            total_size,
+            self.name,
+            self.max_package_size,
+        )
+        return False
 
 
 class VersionsCountProjectMetadataFilter(FilterMetadataPlugin, AllowListProject):
