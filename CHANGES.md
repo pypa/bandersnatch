@@ -6,7 +6,7 @@
 
 ## Bug Fixes
 
-- Keep a release file path inside the mirror directory. A package file URL can be made to point outside the mirror directory.
+- Keep a release file path inside the mirror directory. A package file URL can be made to point outside the mirror directory. `PR #2430`
 
 # 8.3.0
 
