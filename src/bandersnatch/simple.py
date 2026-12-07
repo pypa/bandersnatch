@@ -100,13 +100,9 @@ class SimpleAPI:
         """Given a directory that contains simple packages indexes, return
         a sorted list of normalized package names.  This presumes every
         directory within is a simple package index directory."""
-        return sorted(
-            {
-                str(x.name)
-                for x in self.storage_backend.scandir(simple_dir)
-                if x.is_dir()
-            }
-        )
+        return sorted({
+            str(x.name) for x in self.storage_backend.scandir(simple_dir) if x.is_dir()
+        })
 
     def gen_html_file_tags(self, release: dict) -> str:
         file_tags = ""
@@ -195,18 +191,16 @@ class SimpleAPI:
 
         digest_name = self.digest_name
 
-        simple_page_content += "\n".join(
-            [
-                '    <a href="{}#{}={}"{}>{}</a><br/>'.format(
-                    self._file_url_to_local_url(r["url"]),
-                    digest_name,
-                    r["digests"][digest_name],
-                    self.gen_html_file_tags(r),
-                    r["filename"],
-                )
-                for r in release_files
-            ]
-        )
+        simple_page_content += "\n".join([
+            '    <a href="{}#{}={}"{}>{}</a><br/>'.format(
+                self._file_url_to_local_url(r["url"]),
+                digest_name,
+                r["digests"][digest_name],
+                self.gen_html_file_tags(r),
+                r["filename"],
+            )
+            for r in release_files
+        ])
 
         simple_page_content += (
             f"\n  </body>\n</html>\n<!--SERIAL {package.last_serial}-->"

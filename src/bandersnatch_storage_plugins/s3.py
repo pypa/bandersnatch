@@ -29,15 +29,13 @@ from bandersnatch.storage import PATH_TYPES, FileSpec, ReleaseFileStatus, Storag
 
 logger = logging.getLogger("bandersnatch")
 
-_THROTTLE_CODES = frozenset(
-    {
-        "SlowDown",
-        "RequestLimitExceeded",
-        "Throttling",
-        "ThrottlingException",
-        "TooManyRequestsException",
-    }
-)
+_THROTTLE_CODES = frozenset({
+    "SlowDown",
+    "RequestLimitExceeded",
+    "Throttling",
+    "ThrottlingException",
+    "TooManyRequestsException",
+})
 
 
 def _s3_head_object(client: Any, bucket: str, key: str) -> dict[str, Any] | None:
