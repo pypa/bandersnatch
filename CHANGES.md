@@ -4,6 +4,10 @@
 
 - Explain why `size_project_metadata` skips a project in debug logs, including its total release file size and the configured limit. `PR #2429`
 
+## Bug Fixes
+
+- Keep a release file path inside the mirror directory. A package file URL can be made to point outside the mirror directory.
+
 # 8.3.0
 
 ## New Features

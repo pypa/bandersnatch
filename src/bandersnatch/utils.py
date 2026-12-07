@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import IO, Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import aiohttp
 from packaging.tags import INTERPRETER_SHORT_NAMES
@@ -56,6 +56,36 @@ def make_time_stamp() -> str:
 
 def convert_url_to_path(url: str) -> str:
     return urlparse(url).path[1:]
+
+
+def _strictly_inside(path: Path, directory: Path) -> bool:
+    if not path.is_relative_to(directory):
+        return False
+    return path != directory
+
+
+def local_release_file_path(webdir: Path, url: str) -> Path | None:
+    """Map a release-file URL to a path strictly inside the mirror.
+
+    The URL path is percent-decoded and resolved. The result has to stay
+    inside the mirror directory and inside its ``packages`` directory. A
+    path that escapes, or that names either directory itself, is refused.
+    Callers must not write or delete a refused path: ``Storage.delete``
+    removes a directory recursively.
+    """
+    raw_path = unquote(urlparse(url).path)
+    if not raw_path.startswith("/packages/") or raw_path.endswith("/"):
+        return None
+    relative = Path(raw_path[1:])
+    anchor = Path(os.fspath(webdir)).resolve()
+    mirror_root = anchor.parent
+    candidate = (anchor / relative).resolve()
+    packages_root = (anchor / "packages").resolve()
+    if not _strictly_inside(candidate, mirror_root):
+        return None
+    if not _strictly_inside(candidate, packages_root):
+        return None
+    return webdir / candidate.relative_to(anchor)
 
 
 def supported_digests() -> frozenset[str]:

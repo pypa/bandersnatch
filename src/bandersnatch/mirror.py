@@ -12,7 +12,7 @@ from json import JSONDecodeError, dump, load
 from pathlib import Path, WindowsPath
 from threading import RLock
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 from filelock import Timeout
 from humanfriendly import format_size
@@ -1082,12 +1082,10 @@ class BandersnatchMirror(Mirror):
 
     # TODO: This can also return SwiftPath instances now...
     def _file_url_to_local_path(self, url: str) -> Path:
-        path = urlparse(url).path
-        path = unquote(path)
-        if not path.startswith("/packages"):
+        path = utils.local_release_file_path(self.webdir, url)
+        if path is None:
             raise RuntimeError(f"Got invalid download URL: {url}")
-        path = path[1:]
-        return self.webdir / path
+        return path
 
     # TODO: This can also return SwiftPath instances now...
     async def download_file(
