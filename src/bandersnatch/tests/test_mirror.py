@@ -2640,5 +2640,59 @@ def test_delete_missing_packages_does_not_remove_directories(
         assert mirror._release_blob_path(url) is None
 
 
+def _package_file_url(*parts: str) -> str:
+    return "https://files.example.test/packages/" + "/".join(parts)
+
+
+def test_file_url_to_local_path_stays_inside_the_mirror(
+    mirror: BandersnatchMirror,
+) -> None:
+    """A normal release file URL stays strictly inside the mirror."""
+    web_root = mirror.webdir.resolve()
+    mirror_root = mirror.homedir.resolve()
+    packages_root = (web_root / "packages").resolve()
+    for url, name in (
+        (_package_file_url("ab", "pkg-1.0.whl"), "pkg-1.0.whl"),
+        (_package_file_url("ab", "pkg-1.0.whl.metadata"), "pkg-1.0.whl.metadata"),
+    ):
+        path = mirror._file_url_to_local_path(url)
+        resolved = path.resolve()
+        assert resolved.is_relative_to(mirror_root)
+        assert resolved.is_relative_to(packages_root)
+        assert resolved != packages_root
+        assert resolved != mirror_root
+        assert resolved.name == name
+        assert path == mirror.webdir / "packages" / "ab" / name
+
+
+def test_file_url_to_local_path_rejects_paths_outside_the_mirror(
+    mirror: BandersnatchMirror,
+) -> None:
+    """Release file URLs that leave the mirror, or name a directory, are refused."""
+    kept = mirror.webdir / "simple" / "keep.html"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(b"keep")
+    parent = ".."
+    encoded_parent = "%2e%2e"
+    refused = [
+        "https://files.example.test/simple/pkg/index.html",
+        "https://files.example.test/packages",
+        _package_file_url("ab", "pkg-1.0.whl") + "/",
+        _package_file_url(parent, parent),
+        _package_file_url(parent, "simple", "keep.html"),
+        _package_file_url("."),
+        _package_file_url(
+            encoded_parent, encoded_parent, encoded_parent, "neighbor.bin"
+        ),
+    ]
+    for url in refused:
+        with pytest.raises(RuntimeError, match="invalid download URL"):
+            mirror._file_url_to_local_path(url)
+        assert utils.local_release_file_path(mirror.webdir, url) is None
+    assert kept.read_bytes() == b"keep"
+    assert mirror.homedir.is_dir()
+    assert (mirror.webdir / "packages").is_dir()
+
+
 if __name__ == "__main__":
     pytest.main(sys.argv)

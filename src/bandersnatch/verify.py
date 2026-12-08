@@ -26,7 +26,7 @@ from .master import Master
 from .mirror import fetch_and_store
 from .package import Package
 from .storage import PATH_TYPES, FileSpec, Storage, storage_backend_plugins
-from .utils import convert_url_to_path, find_core_metadata_digest
+from .utils import find_core_metadata_digest, local_release_file_path
 
 if TYPE_CHECKING:
     import sqlite3
@@ -401,8 +401,17 @@ async def verify(
             upload_time = datetime.datetime.fromisoformat(
                 raw_time.replace("Z", "+00:00")
             )
+            release_path = local_release_file_path(
+                mirror_base_path / "web", jpkg["url"]
+            )
+            if release_path is None:
+                logger.warning(
+                    f"Skipping {jpkg['filename']}: its URL is not a file under "
+                    + "the mirror packages directory"
+                )
+                continue
             spec = FileSpec(
-                path=mirror_base_path / "web" / convert_url_to_path(jpkg["url"]),
+                path=release_path,
                 url=jpkg["url"],
                 filename=jpkg["filename"],
                 size=file_size,
@@ -421,7 +430,7 @@ async def verify(
             if metadata_digest:
                 metadata_url = f"{jpkg['url']}.metadata"
                 metadata_spec = FileSpec(
-                    path=mirror_base_path / "web" / convert_url_to_path(metadata_url),
+                    path=release_path.with_name(f"{release_path.name}.metadata"),
                     url=metadata_url,
                     filename=f"{jpkg['filename']}.metadata",
                     size=0,

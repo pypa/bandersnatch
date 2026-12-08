@@ -12,6 +12,7 @@ from bandersnatch.utils import (  # isort:skip
     convert_url_to_path,
     find_core_metadata_digest,
     hash,
+    local_release_file_path,
     supported_digests,
     parse_version,
     find_all_files,
@@ -21,6 +22,20 @@ from bandersnatch.utils import (  # isort:skip
     user_agent,
     WINDOWS,
 )
+
+
+@pytest.mark.skipif(WINDOWS, reason="symlinks need privileges on Windows")
+def test_local_release_file_path_symlinked_packages(tmp_path: Path) -> None:
+    """A packages dir symlinked to another disk is still accepted."""
+    web = tmp_path / "mirror" / "web"
+    web.mkdir(parents=True)
+    other_disk = tmp_path / "other" / "packages"
+    other_disk.mkdir(parents=True)
+    (web / "packages").symlink_to(other_disk, target_is_directory=True)
+    url = "https://files.example.test/packages/ab/cd/pkg-1.0.whl"
+    assert local_release_file_path(web, url) == web / "packages/ab/cd/pkg-1.0.whl"
+    escaped = "https://files.example.test/packages/../../mirror/web/x.whl"
+    assert local_release_file_path(web, escaped) is None
 
 
 def test_find_core_metadata_digest() -> None:

@@ -885,6 +885,33 @@ async def test_verify_remediates_missing_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_verify_skips_release_url_outside_mirror(tmp_path: Path) -> None:
+    """verify() never fetches to a path that leaves the mirror packages dir."""
+    url = "https://files.pythonhosted.org/packages/../../../escaped.whl"
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    (jsonpath / "mypackage").write_text(_pkg_json("escaped.whl", url, "00", 1))
+
+    class FakeArgs:
+        dry_run = False
+        json_update = False
+        delete = False
+        workers = 1
+
+    fc = FakeConfig()
+    storage_backend = _make_fs_storage(tmp_path)
+    master = Master(fc.get("mirror", "master"))
+
+    all_files: list[PATH_TYPES] = []
+    with mock.patch("bandersnatch.verify.fetch_and_store") as mock_fetch:
+        await verify(master, fc, storage_backend, "mypackage", tmp_path, all_files, FakeArgs())  # type: ignore
+
+    mock_fetch.assert_not_called()
+    assert all_files == []
+
+
+@pytest.mark.asyncio
 async def test_verify_remediates_missing_core_metadata(tmp_path: Path) -> None:
     """verify() backfills PEP 658/714 core metadata files advertised in JSON."""
     import hashlib
