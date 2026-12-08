@@ -25,7 +25,7 @@ from .master import Master
 from .mirror import fetch_and_store
 from .package import Package
 from .storage import PATH_TYPES, FileSpec, Storage, storage_backend_plugins
-from .utils import convert_url_to_path, find_core_metadata_digest, rewrite
+from .utils import convert_url_to_path, find_core_metadata_digest
 
 if TYPE_CHECKING:
     import sqlite3
@@ -125,6 +125,7 @@ def on_error(stop_on_error: bool, exception: BaseException, package: str) -> Non
 async def get_latest_json(
     master: Master,
     json_path: Path,
+    storage_backend: Storage,
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     delete_removed_packages: bool = False,
 ) -> None:
@@ -135,7 +136,8 @@ async def get_latest_json(
             json_path.unlink(missing_ok=True)
         return
 
-    with rewrite(json_path, encoding="utf-8") as stream:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    with storage_backend.rewrite(json_path, encoding="utf-8") as stream:
         json.dump(metadata, stream)
 
 
@@ -305,7 +307,9 @@ async def load_package(
     if args.json_update:
         if not args.dry_run:
             try:
-                await get_latest_json(master, json_full_path, executor, args.delete)
+                await get_latest_json(
+                    master, json_full_path, storage_backend, executor, args.delete
+                )
             except Exception as e:
                 on_error(stop_on_error, e, package=json_file)
         else:

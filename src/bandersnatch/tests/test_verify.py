@@ -487,14 +487,13 @@ async def test_verify_joins_consumers_on_error(
 
 @pytest.mark.asyncio
 async def test_get_latest_json(tmp_path: Path) -> None:
-    json_path = tmp_path / "bandersnatch"
-    json_path.write_text("{}")
+    json_path = tmp_path / "web" / "json" / "bandersnatch"
     metadata = {"info": {"name": "bandersnatch"}, "releases": {}}
     master = Master("https://unittest.org")
     with mock.patch.object(
         master, "get_package_metadata", return_value=metadata
     ) as fetch:
-        await get_latest_json(master, json_path)
+        await get_latest_json(master, json_path, _make_fs_storage(tmp_path))
     fetch.assert_awaited_once_with("bandersnatch")
     assert json.loads(json_path.read_text()) == metadata
 
