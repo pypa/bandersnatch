@@ -16,9 +16,10 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from aiohttp.client_exceptions import ClientResponseError, ServerTimeoutError
+from aiohttp.client_exceptions import ServerTimeoutError
 
 import bandersnatch
+from bandersnatch.errors import PackageNotFound
 from bandersnatch.master import Master
 from bandersnatch.storage import PATH_TYPES, FileSpec
 from bandersnatch.utils import convert_url_to_path, find
@@ -91,10 +92,6 @@ async def do_nothing(*args: Any, **kwargs: Any) -> None:
 
 async def do_nothing_stats(*args: Any, **kwargs: Any) -> DownloadStats:
     return DownloadStats()
-
-
-async def fake_fetch(_: str, save_path: Path, *__: Any) -> None:
-    save_path.write_text("fake text")
 
 
 def some_paths(*_: Any, **__: Any) -> list[Path]:
@@ -489,13 +486,17 @@ async def test_verify_joins_consumers_on_error(
 
 
 @pytest.mark.asyncio
-async def test_get_latest_json(monkeypatch: pytest.MonkeyPatch) -> None:
-    executor = ThreadPoolExecutor(max_workers=2)
-    json_path = Path(gettempdir()) / f"unittest_{os.getpid()}.json"
+async def test_get_latest_json(tmp_path: Path) -> None:
+    json_path = tmp_path / "bandersnatch"
+    json_path.write_text("{}")
+    metadata = {"info": {"name": "bandersnatch"}, "releases": {}}
     master = Master("https://unittest.org")
-    monkeypatch.setattr(master, "url_fetch", fake_fetch)
-    await get_latest_json(master, json_path, executor)
-    assert json_path.read_text() == "fake text"
+    with mock.patch.object(
+        master, "get_package_metadata", return_value=metadata
+    ) as fetch:
+        await get_latest_json(master, json_path)
+    fetch.assert_awaited_once_with("bandersnatch")
+    assert json.loads(json_path.read_text()) == metadata
 
 
 @pytest.mark.asyncio
@@ -528,25 +529,27 @@ async def test_get_latest_json_timeout(
     storage_backend = _make_fs_storage(tmp_path)
 
     master = Master(fc.get("mirror", "master"))
-    url_fetch_timeout = AsyncMock(side_effect=ServerTimeoutError)
-    monkeypatch.setattr(master, "url_fetch", url_fetch_timeout)
+    get_package_metadata_timeout = AsyncMock(side_effect=ServerTimeoutError)
+    monkeypatch.setattr(master, "get_package_metadata", get_package_metadata_timeout)
 
     jsonpath = tmp_path / "web" / "json"
     jsonpath.mkdir(parents=True)
     jsonfile = jsonpath / "bandersnatch"
-    jsonfile.touch()
+    jsonfile.write_text('{"info": {"name": "bandersnatch"}, "releases": {}}')
     all_package_files: list[Path] = []
 
     await verify(
         master, fc, storage_backend, "bandersnatch", tmp_path, all_package_files, fa  # type: ignore
     )
-    assert jsonfile.exists()
+    get_package_metadata_timeout.assert_awaited_once_with("bandersnatch")
+    assert jsonfile.read_text() == '{"info": {"name": "bandersnatch"}, "releases": {}}'
     assert not all_package_files
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("delete", [True, False])
 async def test_get_latest_json_404(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, delete: bool
 ) -> None:
     class FakeArgs:
         delete = True
@@ -555,25 +558,24 @@ async def test_get_latest_json_404(
         workers = 2
 
     fa = FakeArgs()
+    fa.delete = delete
     fc = FakeConfig()
     storage_backend = _make_fs_storage(tmp_path)
 
     master = Master(fc.get("mirror", "master"))
-    url_fetch_404 = AsyncMock(
-        side_effect=ClientResponseError(status=404, history=(), request_info=None)
-    )
-    monkeypatch.setattr(master, "url_fetch", url_fetch_404)
+    get_package_metadata_404 = AsyncMock(side_effect=PackageNotFound("bandersnatch"))
+    monkeypatch.setattr(master, "get_package_metadata", get_package_metadata_404)
 
     jsonpath = tmp_path / "web" / "json"
     jsonpath.mkdir(parents=True)
     jsonfile = jsonpath / "bandersnatch"
-    jsonfile.touch()
+    jsonfile.write_text('{"info": {"name": "bandersnatch"}, "releases": {}}')
     all_package_files: list[Path] = []
 
     await verify(
         master, fc, storage_backend, "bandersnatch", tmp_path, all_package_files, fa  # type: ignore # noqa: E501
     )
-    assert not jsonfile.exists()
+    assert jsonfile.exists() == (not delete)
     assert not all_package_files
 
 
@@ -830,7 +832,7 @@ async def test_verify_dry_run_logs_but_does_not_fetch(tmp_path: Path) -> None:
 
     class FakeArgs:
         dry_run = True
-        json_update = False
+        json_update = True
         delete = False
         workers = 1
 
@@ -839,9 +841,13 @@ async def test_verify_dry_run_logs_but_does_not_fetch(tmp_path: Path) -> None:
     master = Master(fc.get("mirror", "master"))
     all_files: list[PATH_TYPES] = []
 
-    with mock.patch("bandersnatch.verify.fetch_and_store") as mock_fetch:
+    with (
+        mock.patch.object(master, "get_package_metadata") as metadata_fetch,
+        mock.patch("bandersnatch.verify.fetch_and_store") as mock_fetch,
+    ):
         await verify(master, fc, storage_backend, "mypackage", tmp_path, all_files, FakeArgs())  # type: ignore
 
+    metadata_fetch.assert_not_called()
     mock_fetch.assert_not_called()
     assert len(all_files) == 1  # spec was registered
 

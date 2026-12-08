@@ -16,17 +16,16 @@ from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
-import aiohttp
 from humanfriendly import format_size
 
+from .errors import PackageNotFound
 from .filter import LoadedFilters
 from .master import Master
 from .mirror import fetch_and_store
 from .package import Package
 from .storage import PATH_TYPES, FileSpec, Storage, storage_backend_plugins
-from .utils import convert_url_to_path, find_core_metadata_digest
+from .utils import convert_url_to_path, find_core_metadata_digest, rewrite
 
 if TYPE_CHECKING:
     import sqlite3
@@ -129,30 +128,15 @@ async def get_latest_json(
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     delete_removed_packages: bool = False,
 ) -> None:
-    url_parts = urlparse(master.url)
-    url = f"{url_parts.scheme}://{url_parts.netloc}/pypi/{json_path.name}/json"
-    logger.debug(f"Updating {json_path.name} json from {url}")
-    new_json_path = json_path.parent / f"{json_path.name}.new"
     try:
-        await master.url_fetch(url, new_json_path, executor)
-    except aiohttp.ClientResponseError as e:
-        if e.status == 404:
-            # A 404 means that the package has been removed from PyPI.
-            # Allow function to continue, and remove package files if applicable.
-            # write a blank json file to make the deletion process go through
-            pass
-        else:
-            raise
-    if new_json_path.exists():
-        json_path.write_bytes(new_json_path.read_bytes())
-        new_json_path.unlink()
-    else:
-        logger.error(
-            f"{str(new_json_path)} does not exist - Did not get new JSON metadata"
-        )
-        if delete_removed_packages and json_path.exists():
-            logger.debug(f"Unlinking {json_path} - assuming it does not exist upstream")
-            json_path.unlink()
+        metadata = await master.get_package_metadata(json_path.name)
+    except PackageNotFound:
+        if delete_removed_packages:
+            json_path.unlink(missing_ok=True)
+        return
+
+    with rewrite(json_path, encoding="utf-8") as stream:
+        json.dump(metadata, stream)
 
 
 def _path_key(path: str) -> int:

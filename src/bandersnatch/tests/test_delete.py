@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import urlparse
 
 import pytest
-from aiohttp import ClientResponseError
 from pytest import MonkeyPatch
 
 from bandersnatch.configuration import BandersnatchConfig
 from bandersnatch.delete import delete_packages, delete_path, delete_simple_page
+from bandersnatch.errors import PackageNotFound
 from bandersnatch.master import Master
 from bandersnatch.mirror import BandersnatchMirror
 from bandersnatch.utils import find
@@ -190,8 +190,8 @@ async def test_delete_packages_skip_json_fetch(mirror: BandersnatchMirror) -> No
     config = _fake_config()
     config["mirror"]["directory"] = str(mirror.homedir)
     master = mirror.master
-    url_fetch = AsyncMock()
-    with patch.object(master, "url_fetch", url_fetch):
+    get_package_metadata = AsyncMock()
+    with patch.object(master, "get_package_metadata", get_package_metadata):
         # Local simple + legacy (pypi/<name>/json) pages, but no json/<name>
         created: list[Path] = []
         for package_name in args.pypi_packages:
@@ -211,7 +211,7 @@ async def test_delete_packages_skip_json_fetch(mirror: BandersnatchMirror) -> No
             assert any("Skipping JSON fetch" in c for c in calls)
 
         # No remote fetch was attempted ...
-        url_fetch.assert_not_called()
+        get_package_metadata.assert_not_called()
         # ... but local cleanup still ran
         for path in created:
             assert not path.exists(), f"{path} should have been deleted"
@@ -253,10 +253,8 @@ async def test_delete_package_json_not_exists(
     mirror: BandersnatchMirror, monkeypatch: MonkeyPatch
 ) -> None:
     master = mirror.master
-    url_fetch_404 = AsyncMock(
-        side_effect=ClientResponseError(status=404, history=(), request_info=None)
-    )
-    monkeypatch.setattr(master, "url_fetch", url_fetch_404)
+    get_package_metadata_404 = AsyncMock(side_effect=PackageNotFound("cooper"))
+    monkeypatch.setattr(master, "get_package_metadata", get_package_metadata_404)
     package_simple_dir = mirror.webdir / "simple" / "cooper"
     package_simple_dir.mkdir()
     index_page = package_simple_dir / "index.html"
