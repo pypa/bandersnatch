@@ -58,34 +58,25 @@ def convert_url_to_path(url: str) -> str:
     return urlparse(url).path[1:]
 
 
-def _strictly_inside(path: Path, directory: Path) -> bool:
-    if not path.is_relative_to(directory):
-        return False
-    return path != directory
-
-
 def local_release_file_path(webdir: Path, url: str) -> Path | None:
-    """Map a release-file URL to a path strictly inside the mirror.
+    """Map a release-file URL to a path strictly inside ``webdir/packages``.
 
-    The URL path is percent-decoded and resolved. The result has to stay
-    inside the mirror directory and inside its ``packages`` directory. A
-    path that escapes, or that names either directory itself, is refused.
-    Callers must not write or delete a refused path: ``Storage.delete``
-    removes a directory recursively.
+    The URL path is percent-decoded and resolved. A path that escapes the
+    ``packages`` directory, or that names it, is refused. ``packages`` may be
+    a symlink (e.g. to another disk): containment is checked against its
+    resolved target, and the returned path is built under ``webdir`` so it
+    keeps going through the symlink. Callers must not write or delete a
+    refused path: ``Storage.delete`` removes a directory recursively.
     """
     raw_path = unquote(urlparse(url).path)
     if not raw_path.startswith("/packages/") or raw_path.endswith("/"):
         return None
-    relative = Path(raw_path[1:])
     anchor = Path(os.fspath(webdir)).resolve()
-    mirror_root = anchor.parent
-    candidate = (anchor / relative).resolve()
     packages_root = (anchor / "packages").resolve()
-    if not _strictly_inside(candidate, mirror_root):
+    candidate = (anchor / raw_path[1:]).resolve()
+    if candidate == packages_root or not candidate.is_relative_to(packages_root):
         return None
-    if not _strictly_inside(candidate, packages_root):
-        return None
-    return webdir / candidate.relative_to(anchor)
+    return webdir / "packages" / candidate.relative_to(packages_root)
 
 
 def supported_digests() -> frozenset[str]:
