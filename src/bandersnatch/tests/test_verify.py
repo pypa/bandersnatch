@@ -493,6 +493,8 @@ async def test_get_latest_json(tmp_path: Path) -> None:
         await get_latest_json(master, json_path, _make_fs_storage(tmp_path))
     fetch.assert_awaited_once_with("bandersnatch", serial=None)
     assert json.loads(json_path.read_text()) == metadata
+    # Match Mirror.save_json_metadata formatting.
+    assert json_path.read_text() == json.dumps(metadata, indent=4, sort_keys=True)
 
 
 @pytest.mark.asyncio

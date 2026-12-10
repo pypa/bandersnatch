@@ -141,7 +141,7 @@ async def get_latest_json(
     def save_json() -> None:
         json_path.parent.mkdir(parents=True, exist_ok=True)
         with storage_backend.rewrite(json_path, encoding="utf-8") as stream:
-            json.dump(metadata, stream)
+            json.dump(metadata, stream, indent=4, sort_keys=True)
 
     # Storage writes block (S3 uploads on close), so keep them off the loop.
     await asyncio.get_running_loop().run_in_executor(executor, save_json)
