@@ -495,8 +495,24 @@ async def test_get_latest_json(tmp_path: Path) -> None:
         master, "get_package_metadata", return_value=metadata
     ) as fetch:
         await get_latest_json(master, json_path, _make_fs_storage(tmp_path))
-    fetch.assert_awaited_once_with("bandersnatch")
+    fetch.assert_awaited_once_with("bandersnatch", serial=None)
     assert json.loads(json_path.read_text()) == metadata
+
+
+@pytest.mark.asyncio
+async def test_get_latest_json_without_serial_header(
+    tmp_path: Path, master: Master, package_json: dict[str, Any]
+) -> None:
+    # Static mirrors (e.g. the bundled nginx configs) send no X-PYPI-LAST-SERIAL.
+    session: Any = master.session
+    fake_response = session.get("https://pypi.example.com/pypi/x/json")
+    fake_response.headers = {}
+    session.get.side_effect = lambda *args, **kwargs: fake_response
+    json_path = tmp_path / "web" / "json" / "bandersnatch"
+
+    await get_latest_json(master, json_path, _make_fs_storage(tmp_path))
+
+    assert json.loads(json_path.read_text()) == package_json
 
 
 @pytest.mark.asyncio
@@ -567,7 +583,7 @@ async def test_get_latest_json_timeout(
     await verify(
         master, fc, storage_backend, "bandersnatch", tmp_path, all_package_files, fa  # type: ignore
     )
-    get_package_metadata_timeout.assert_awaited_once_with("bandersnatch")
+    get_package_metadata_timeout.assert_awaited_once_with("bandersnatch", serial=None)
     assert jsonfile.read_text() == '{"info": {"name": "bandersnatch"}, "releases": {}}'
     assert not all_package_files
 

@@ -130,7 +130,9 @@ async def get_latest_json(
     delete_removed_packages: bool = False,
 ) -> None:
     try:
-        metadata = await master.get_package_metadata(json_path.name)
+        # Verify has no expected serial; like the old url_fetch path, accept
+        # upstreams that do not send X-PYPI-LAST-SERIAL.
+        metadata = await master.get_package_metadata(json_path.name, serial=None)
     except PackageNotFound:
         if delete_removed_packages:
             json_path.unlink(missing_ok=True)

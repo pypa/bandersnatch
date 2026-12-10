@@ -201,7 +201,9 @@ class Master:
         logger.debug(f"Fetched #{len(changed_packages)} changed packages")
         return changed_packages
 
-    async def get_package_metadata(self, package_name: str, serial: int = 0) -> Any:
+    async def get_package_metadata(
+        self, package_name: str, serial: int | None = 0
+    ) -> Any:
         try:
             metadata_generator = self.get(f"/pypi/{package_name}/json", serial)
             metadata_response = await metadata_generator.asend(None)
