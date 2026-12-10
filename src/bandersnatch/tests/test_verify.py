@@ -6,6 +6,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest.mock as mock
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -495,6 +496,32 @@ async def test_get_latest_json(tmp_path: Path) -> None:
     ) as fetch:
         await get_latest_json(master, json_path, _make_fs_storage(tmp_path))
     fetch.assert_awaited_once_with("bandersnatch")
+    assert json.loads(json_path.read_text()) == metadata
+
+
+@pytest.mark.asyncio
+async def test_get_latest_json_writes_in_executor(tmp_path: Path) -> None:
+    json_path = tmp_path / "web" / "json" / "bandersnatch"
+    metadata = {"info": {"name": "bandersnatch"}, "releases": {}}
+    master = Master("https://unittest.org")
+    storage = _make_fs_storage(tmp_path)
+    loop_thread = threading.get_ident()
+    write_threads: list[int] = []
+    rewrite = storage.rewrite
+
+    def recording_rewrite(*args: Any, **kwargs: Any) -> Any:
+        write_threads.append(threading.get_ident())
+        return rewrite(*args, **kwargs)
+
+    with (
+        ThreadPoolExecutor(max_workers=1) as executor,
+        mock.patch.object(storage, "rewrite", recording_rewrite),
+        mock.patch.object(master, "get_package_metadata", return_value=metadata),
+    ):
+        await get_latest_json(master, json_path, storage, executor)
+
+    assert len(write_threads) == 1
+    assert write_threads[0] != loop_thread
     assert json.loads(json_path.read_text()) == metadata
 
 
