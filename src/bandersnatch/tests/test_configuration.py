@@ -194,11 +194,9 @@ def test_validate_config_values_download_mirror_false_sets_no_fallback() -> None
         SimpleFormat.ALL,
     )
     release_files_false_configparser = BandersnatchConfig(load_defaults=True)
-    release_files_false_configparser["mirror"].update(
-        {
-            "download-mirror-no-fallback": "true",
-        }
-    )
+    release_files_false_configparser["mirror"].update({
+        "download-mirror-no-fallback": "true",
+    })
     assert default_values == validate_config_values(release_files_false_configparser)
 
 

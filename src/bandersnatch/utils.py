@@ -13,7 +13,7 @@ from datetime import datetime
 from enum import Enum
 from pathlib import Path
 from typing import IO, Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import aiohttp
 from packaging.tags import INTERPRETER_SHORT_NAMES
@@ -56,6 +56,27 @@ def make_time_stamp() -> str:
 
 def convert_url_to_path(url: str) -> str:
     return urlparse(url).path[1:]
+
+
+def local_release_file_path(webdir: Path, url: str) -> Path | None:
+    """Map a release-file URL to a path strictly inside ``webdir/packages``.
+
+    The URL path is percent-decoded and resolved. A path that escapes the
+    ``packages`` directory, or that names it, is refused. ``packages`` may be
+    a symlink (e.g. to another disk): containment is checked against its
+    resolved target, and the returned path is built under ``webdir`` so it
+    keeps going through the symlink. Callers must not write or delete a
+    refused path: ``Storage.delete`` removes a directory recursively.
+    """
+    raw_path = unquote(urlparse(url).path)
+    if not raw_path.startswith("/packages/") or raw_path.endswith("/"):
+        return None
+    anchor = Path(os.fspath(webdir)).resolve()
+    packages_root = (anchor / "packages").resolve()
+    candidate = (anchor / raw_path[1:]).resolve()
+    if candidate == packages_root or not candidate.is_relative_to(packages_root):
+        return None
+    return webdir / "packages" / candidate.relative_to(packages_root)
 
 
 def supported_digests() -> frozenset[str]:
@@ -236,27 +257,20 @@ def parse_version(version: str) -> list[str]:
     tag_separator1 = "-"
     tag_separator2 = "."
 
-    _versions.extend(
-        [
-            tag_separator1 + i + _version_without_dot + tag_separator1
-            for i in interpreters
-        ]
-    )
-    _versions.extend(
-        [
-            tag_separator1
-            + INTERPRETER_SHORT_NAMES.get("python")
-            + _version_with_dot
-            + tag_separator1
-        ]
-    )
-    _versions.extend(
-        [
-            tag_separator1
-            + INTERPRETER_SHORT_NAMES.get("python")
-            + _version_with_dot
-            + tag_separator2
-        ]
-    )
+    _versions.extend([
+        tag_separator1 + i + _version_without_dot + tag_separator1 for i in interpreters
+    ])
+    _versions.extend([
+        tag_separator1
+        + INTERPRETER_SHORT_NAMES.get("python")
+        + _version_with_dot
+        + tag_separator1
+    ])
+    _versions.extend([
+        tag_separator1
+        + INTERPRETER_SHORT_NAMES.get("python")
+        + _version_with_dot
+        + tag_separator2
+    ])
 
     return _versions

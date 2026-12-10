@@ -41,18 +41,16 @@ from bandersnatch.verify import (  # isort:skip
 def _make_fs_storage(directory: Path | str) -> FilesystemStorage:
     """Create a FilesystemStorage backed by *directory* for use in tests."""
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "storage-backend": "filesystem",
-                "directory": str(directory),
-                "workers": "2",
-                "compare-method": "hash",
-                "digest_name": "sha256",
-                "stop-on-error": "false",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "storage-backend": "filesystem",
+            "directory": str(directory),
+            "workers": "2",
+            "compare-method": "hash",
+            "digest_name": "sha256",
+            "stop-on-error": "false",
         }
-    )
+    })
     return FilesystemStorage(config=cfg)
 
 
@@ -61,22 +59,20 @@ def _verify_mirror_config(
 ) -> configparser.ConfigParser:
     """Full mirror config for verify_producer() / metadata_verify() integration tests."""
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "storage-backend": "filesystem",
-                "directory": str(tmp_path),
-                "master": "https://unittest.org",
-                "timeout": "10",
-                "global-timeout": "1800",
-                "workers": "1",
-                "verifiers": verifiers,
-                "compare-method": "hash",
-                "digest_name": "sha256",
-                "stop-on-error": "false",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "storage-backend": "filesystem",
+            "directory": str(tmp_path),
+            "master": "https://unittest.org",
+            "timeout": "10",
+            "global-timeout": "1800",
+            "workers": "1",
+            "verifiers": verifiers,
+            "compare-method": "hash",
+            "digest_name": "sha256",
+            "stop-on-error": "false",
         }
-    )
+    })
     return cfg
 
 
@@ -723,17 +719,15 @@ async def test_verify_files_stat_mode(tmp_path: Path) -> None:
     f.write_bytes(b"data")
 
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "storage-backend": "filesystem",
-                "directory": str(tmp_path),
-                "workers": "2",
-                "compare-method": "stat",
-                "digest_name": "sha256",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "storage-backend": "filesystem",
+            "directory": str(tmp_path),
+            "workers": "2",
+            "compare-method": "stat",
+            "digest_name": "sha256",
         }
-    )
+    })
     storage_backend = FilesystemStorage(config=cfg)
 
     # Set the upload time on disk to match what the spec says.
@@ -768,22 +762,18 @@ def test_iter_package_files(tmp_path: Path) -> None:
 
 def _pkg_json(filename: str, url: str, sha256: str, size: int | None) -> str:
     """Minimal PyPI-style JSON for a single-file package."""
-    return json.dumps(
-        {
-            "info": {"name": "mypackage"},
-            "releases": {
-                "1.0": [
-                    {
-                        "filename": filename,
-                        "url": url,
-                        "size": size,
-                        "digests": {"sha256": sha256},
-                        "upload_time_iso_8601": "2024-01-01T00:00:00Z",
-                    }
-                ]
-            },
-        }
-    )
+    return json.dumps({
+        "info": {"name": "mypackage"},
+        "releases": {
+            "1.0": [{
+                "filename": filename,
+                "url": url,
+                "size": size,
+                "digests": {"sha256": sha256},
+                "upload_time_iso_8601": "2024-01-01T00:00:00Z",
+            }]
+        },
+    })
 
 
 @pytest.mark.asyncio
@@ -933,6 +923,33 @@ async def test_verify_remediates_missing_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_verify_skips_release_url_outside_mirror(tmp_path: Path) -> None:
+    """verify() never fetches to a path that leaves the mirror packages dir."""
+    url = "https://files.pythonhosted.org/packages/../../../escaped.whl"
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    (jsonpath / "mypackage").write_text(_pkg_json("escaped.whl", url, "00", 1))
+
+    class FakeArgs:
+        dry_run = False
+        json_update = False
+        delete = False
+        workers = 1
+
+    fc = FakeConfig()
+    storage_backend = _make_fs_storage(tmp_path)
+    master = Master(fc.get("mirror", "master"))
+
+    all_files: list[PATH_TYPES] = []
+    with mock.patch("bandersnatch.verify.fetch_and_store") as mock_fetch:
+        await verify(master, fc, storage_backend, "mypackage", tmp_path, all_files, FakeArgs())  # type: ignore
+
+    mock_fetch.assert_not_called()
+    assert all_files == []
+
+
+@pytest.mark.asyncio
 async def test_verify_remediates_missing_core_metadata(tmp_path: Path) -> None:
     """verify() backfills PEP 658/714 core metadata files advertised in JSON."""
     import hashlib
@@ -1057,18 +1074,16 @@ async def test_verify_files_stat_mode_mismatch(tmp_path: Path) -> None:
     f.write_bytes(b"data")
 
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "storage-backend": "filesystem",
-                "directory": str(tmp_path),
-                "workers": "2",
-                "compare-method": "stat",
-                "digest_name": "sha256",
-                "stop-on-error": "false",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "storage-backend": "filesystem",
+            "directory": str(tmp_path),
+            "workers": "2",
+            "compare-method": "stat",
+            "digest_name": "sha256",
+            "stop-on-error": "false",
         }
-    )
+    })
     storage_backend = FilesystemStorage(config=cfg)
 
     wrong_time = datetime.datetime(2020, 1, 1, tzinfo=datetime.UTC)
@@ -1250,25 +1265,21 @@ async def test_verify_skips_invalid_release_file_size(
     jsonpath = tmp_path / "web" / "json"
     jsonpath.mkdir(parents=True)
     (jsonpath / "mypackage").write_text(
-        json.dumps(
-            {
-                "info": {"name": "mypackage"},
-                "releases": {
-                    "1.0": [
-                        {
-                            "filename": "mypackage-1.0.whl",
-                            "url": (
-                                "https://files.pythonhosted.org/packages/aa/bb/cc/"
-                                "mypackage-1.0.whl"
-                            ),
-                            "size": "not-a-number",
-                            "digests": {"sha256": "abc"},
-                            "upload_time_iso_8601": "2024-01-01T00:00:00Z",
-                        }
-                    ]
-                },
-            }
-        )
+        json.dumps({
+            "info": {"name": "mypackage"},
+            "releases": {
+                "1.0": [{
+                    "filename": "mypackage-1.0.whl",
+                    "url": (
+                        "https://files.pythonhosted.org/packages/aa/bb/cc/"
+                        "mypackage-1.0.whl"
+                    ),
+                    "size": "not-a-number",
+                    "digests": {"sha256": "abc"},
+                    "upload_time_iso_8601": "2024-01-01T00:00:00Z",
+                }]
+            },
+        })
     )
 
     class FakeArgs:
@@ -1470,7 +1481,7 @@ async def test_metadata_verify_dry_run_logs_download_summary(
         workers = 1
 
     with caplog.at_level(logging.INFO):
-        assert (await metadata_verify(cfg, Args())) == 0  # type: ignore[arg-type]
+        assert await metadata_verify(cfg, Args()) == 0  # type: ignore[arg-type]
 
     assert "Would download 1 files (~" in caplog.text
 
@@ -1538,7 +1549,7 @@ async def test_metadata_verify_live_run_logs_download_summary(
         with mock.patch(
             "bandersnatch.verify.fetch_and_store", return_value=len(content)
         ):
-            assert (await metadata_verify(cfg, Args())) == 0  # type: ignore[arg-type]
+            assert await metadata_verify(cfg, Args()) == 0  # type: ignore[arg-type]
 
     assert "Downloaded 1 files (" in caplog.text
     assert "[DRY RUN]" not in caplog.text

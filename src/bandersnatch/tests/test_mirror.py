@@ -47,30 +47,26 @@ class JsonDict(dict):
 
 
 # master.get() returned data needs to have a .json() method and iter_content
-FAKE_RELEASE_DATA = JsonDict(
-    {
-        "info": {"name": "foo", "version": "0.1"},
-        "last_serial": 654_321,
-        "releases": {
-            "0.1": [
-                {
-                    "url": "https://pypi.example.com/packages/any/f/foo/foo.zip",
-                    "filename": "foo.zip",
-                    "digests": {
-                        "md5": "ebdad75ed9a852bbfd9be4c18bf76d00",
-                        "sha256": (
-                            "746e6da7eda8b75af9acbdd29808473df08a00362981f0949023e387da1a4734"
-                        ),
-                    },
-                    "md5_digest": "ebdad75ed9a852bbfd9be4c18bf76d00",
-                    "packagetype": "sdist",
-                    "size": 1234,
-                    "upload_time_iso_8601": "2000-01-01T01:23:45.123456Z",
-                }
-            ]
-        },
-    }
-)
+FAKE_RELEASE_DATA = JsonDict({
+    "info": {"name": "foo", "version": "0.1"},
+    "last_serial": 654_321,
+    "releases": {
+        "0.1": [{
+            "url": "https://pypi.example.com/packages/any/f/foo/foo.zip",
+            "filename": "foo.zip",
+            "digests": {
+                "md5": "ebdad75ed9a852bbfd9be4c18bf76d00",
+                "sha256": (
+                    "746e6da7eda8b75af9acbdd29808473df08a00362981f0949023e387da1a4734"
+                ),
+            },
+            "md5_digest": "ebdad75ed9a852bbfd9be4c18bf76d00",
+            "packagetype": "sdist",
+            "size": 1234,
+            "upload_time_iso_8601": "2000-01-01T01:23:45.123456Z",
+        }]
+    },
+})
 
 
 def touch_files(paths: list[Path]) -> None:
@@ -1146,23 +1142,19 @@ def _package_with_long_file_name() -> Package:
         "info": {"name": "foo", "version": "0.1"},
         "last_serial": 1,
         "releases": {
-            "0.1": [
-                {
-                    "url": (
-                        "https://pypi.example.com/packages/any/f/foo/"
-                        + "x" * 300
-                        + ".zip"
-                    ),
-                    "filename": "x" * 300 + ".zip",
-                    "digests": {
-                        "sha256": (
-                            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-                        )
-                    },
-                    "size": "0",
-                    "upload_time_iso_8601": "2000-01-01T01:23:45.123456Z",
-                }
-            ]
+            "0.1": [{
+                "url": (
+                    "https://pypi.example.com/packages/any/f/foo/" + "x" * 300 + ".zip"
+                ),
+                "filename": "x" * 300 + ".zip",
+                "digests": {
+                    "sha256": (
+                        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                    )
+                },
+                "size": "0",
+                "upload_time_iso_8601": "2000-01-01T01:23:45.123456Z",
+            }]
         },
     }
     return package
@@ -1514,33 +1506,29 @@ async def test_mirror_subcommand_only_creates_diff_file_if_configured(
     # Setup: create a configuration for the 'mirror' subcommand
     # Mirror section only contains required options and omits 'diff-file'
     config = BandersnatchConfig(load_defaults=True)
-    config.read_dict(
-        {
-            "mirror": {
-                "master": "https://pypi.org",
-                "directory": (tmp_path / "mirror").as_posix(),
-                "timeout": 15,
-                "stop-on-error": False,
-                "workers": 1,
-                "hash-index": False,
-                "release-files": True,
-                "json": False,
-            },
-            "plugins": {"enabled": ["allowlist_project"]},
-            "allowlist": {"packages": ["black", "ruff", "autopep8"]},
-        }
-    )
+    config.read_dict({
+        "mirror": {
+            "master": "https://pypi.org",
+            "directory": (tmp_path / "mirror").as_posix(),
+            "timeout": 15,
+            "stop-on-error": False,
+            "workers": 1,
+            "hash-index": False,
+            "release-files": True,
+            "json": False,
+        },
+        "plugins": {"enabled": ["allowlist_project"]},
+        "allowlist": {"packages": ["black", "ruff", "autopep8"]},
+    })
 
     # Setup: patch 'Mirror.synchronize' with a stub returning fixed data.
     # Normally it returns 'self.altered_packages', and those are what get written into
     # the diff file. Non-empty fixed content here means a diff-file should exist and
     # have content IF it is configured.
-    mock_synchronize = make_mock_synchronize(
-        {
-            "ruff": {"fake/file/path/1", "fake/file/path/2"},
-            "black": {"fake/file/path/3"},
-        }
-    )
+    mock_synchronize = make_mock_synchronize({
+        "ruff": {"fake/file/path/1", "fake/file/path/2"},
+        "black": {"fake/file/path/3"},
+    })
     monkeypatch.setattr(BandersnatchMirror, "synchronize", mock_synchronize)
 
     # Setup: change the current working directory into tmp_path, because when failing
@@ -1597,37 +1585,33 @@ async def test_mirror_subcommand_diff_file_dir_with_epoch(
     # Setup: create configuration for 'mirror' subcommand that includes both
     # `diff-file` and `diff-append-epoch`
     config = BandersnatchConfig(load_defaults=True)
-    config.read_dict(
-        {
-            "mirror": {
-                "master": "https://pypi.org",
-                "directory": mirror_dir.as_posix(),
-                "timeout": 15,
-                "stop-on-error": False,
-                "workers": 1,
-                "hash-index": False,
-                "release-files": True,
-                "json": False,
-                "diff-file": diff_files_dir.as_posix(),
-                "diff-append-epoch": True,
-            },
-            "plugins": {"enabled": ["allowlist_project"]},
-            "allowlist": {"packages": ["black", "ruff", "autopep8"]},
-        }
-    )
+    config.read_dict({
+        "mirror": {
+            "master": "https://pypi.org",
+            "directory": mirror_dir.as_posix(),
+            "timeout": 15,
+            "stop-on-error": False,
+            "workers": 1,
+            "hash-index": False,
+            "release-files": True,
+            "json": False,
+            "diff-file": diff_files_dir.as_posix(),
+            "diff-append-epoch": True,
+        },
+        "plugins": {"enabled": ["allowlist_project"]},
+        "allowlist": {"packages": ["black", "ruff", "autopep8"]},
+    })
 
     # Setup: mock the 'synchronize' method on BandersnatchMirror to return fixed output.
     # The output of the synchronize method is a mapping from package names to changed
     # files, so the paths returned here should end up in diff-file.
-    mock_synchronize = make_mock_synchronize(
-        {
-            "black": {"AB/C1/ABC123/black-123-py3-non-any.whl"},
-            "ruff": {
-                "98/7D/987DEF/ruff-123.tar.gz",
-                "98/7D/987DEF/ruff-123-py3-none-any.whl",
-            },
-        }
-    )
+    mock_synchronize = make_mock_synchronize({
+        "black": {"AB/C1/ABC123/black-123-py3-non-any.whl"},
+        "ruff": {
+            "98/7D/987DEF/ruff-123.tar.gz",
+            "98/7D/987DEF/ruff-123-py3-none-any.whl",
+        },
+    })
     monkeypatch.setattr(BandersnatchMirror, "synchronize", mock_synchronize)
 
     # Setup: mock time.time so we can assert against the generated diff-file path
@@ -1667,15 +1651,13 @@ async def test_fetch_and_store_success(tmp_path: Path) -> None:
     dest = tmp_path / "web" / "packages" / "pkg-1.0.whl"
 
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "directory": str(tmp_path),
-                "storage-backend": "filesystem",
-                "workers": "1",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "directory": str(tmp_path),
+            "storage-backend": "filesystem",
+            "workers": "1",
         }
-    )
+    })
     storage = FilesystemStorage(config=cfg)
 
     # A one-shot content reader: first call returns payload, subsequent return b"".
@@ -1739,15 +1721,13 @@ async def test_fetch_and_store_digest_mismatch(tmp_path: Path) -> None:
     dest = tmp_path / "web" / "packages" / "pkg-bad.whl"
 
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "directory": str(tmp_path),
-                "storage-backend": "filesystem",
-                "workers": "1",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "directory": str(tmp_path),
+            "storage-backend": "filesystem",
+            "workers": "1",
         }
-    )
+    })
     storage = FilesystemStorage(config=cfg)
 
     class _Content:
@@ -1799,15 +1779,13 @@ async def test_fetch_and_store_accepts_string_path(tmp_path: Path) -> None:
     dest_str = str(dest_path)  # pass as str, not Path
 
     cfg = configparser.ConfigParser()
-    cfg.read_dict(
-        {
-            "mirror": {
-                "directory": str(tmp_path),
-                "storage-backend": "filesystem",
-                "workers": "1",
-            }
+    cfg.read_dict({
+        "mirror": {
+            "directory": str(tmp_path),
+            "storage-backend": "filesystem",
+            "workers": "1",
         }
-    )
+    })
     storage = FilesystemStorage(config=cfg)
 
     class _Content:
@@ -2268,12 +2246,10 @@ def _plant_metadata_release(
     payload = {
         "info": {"name": raw_name},
         "releases": {
-            "1.0": [
-                {
-                    "filename": blob_path.name,
-                    "url": f"https://files.pythonhosted.org/{blob_rel}",
-                }
-            ]
+            "1.0": [{
+                "filename": blob_path.name,
+                "url": f"https://files.pythonhosted.org/{blob_rel}",
+            }]
         },
     }
     for path in (metadata_path, blob_path, sidecar, simple_index, decoy):
@@ -2355,12 +2331,10 @@ async def test_delete_missing_packages_ignores_urls_outside_the_mirror(
     outside = mirror.homedir / "outside.bin"
     outside.write_bytes(b"outside")
     metadata = json.loads(planted["metadata"].read_text(encoding="utf-8"))
-    metadata["releases"]["1.0"].append(
-        {
-            "filename": "outside.bin",
-            "url": "https://files.pythonhosted.org/packages/../../outside.bin",
-        }
-    )
+    metadata["releases"]["1.0"].append({
+        "filename": "outside.bin",
+        "url": "https://files.pythonhosted.org/packages/../../outside.bin",
+    })
     planted["metadata"].write_text(json.dumps(metadata), encoding="utf-8")
 
     await mirror.sync_packages()
@@ -2487,25 +2461,23 @@ def test_delete_missing_packages_reads_raw_metadata_and_skips_bad_entries(
     for path in (metadata_path, blob, sidecar, simple, raw_simple):
         path.parent.mkdir(parents=True, exist_ok=True)
     metadata_path.write_text(
-        json.dumps(
-            {
-                "releases": {
-                    "skip-not-a-list": "nope",
-                    "1.0": [
-                        "not-a-dict",
-                        {"filename": "missing-url"},
-                        {"url": None},
-                        {"url": "ftp://files.pythonhosted.org/packages/ab/x.tar.gz"},
-                        {"url": "https://files.pythonhosted.org"},
-                        {
-                            "url": (
-                                "https://files.pythonhosted.org/packages/ab/Oreo.4-1.0.tar.gz"
-                            )
-                        },
-                    ],
-                }
+        json.dumps({
+            "releases": {
+                "skip-not-a-list": "nope",
+                "1.0": [
+                    "not-a-dict",
+                    {"filename": "missing-url"},
+                    {"url": None},
+                    {"url": "ftp://files.pythonhosted.org/packages/ab/x.tar.gz"},
+                    {"url": "https://files.pythonhosted.org"},
+                    {
+                        "url": (
+                            "https://files.pythonhosted.org/packages/ab/Oreo.4-1.0.tar.gz"
+                        )
+                    },
+                ],
             }
-        ),
+        }),
         encoding="utf-8",
     )
     blob.write_bytes(b"release-blob")
@@ -2571,40 +2543,30 @@ def test_delete_missing_packages_does_not_remove_directories(
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
     metadata_path.write_text(
-        json.dumps(
-            {
-                "releases": {
-                    "1.0": [
-                        {"url": "https://files.pythonhosted.org/"},
-                        {"url": "https://files.pythonhosted.org/packages/"},
-                        {"url": "https://files.pythonhosted.org/packages"},
-                        {"url": "https://files.pythonhosted.org/packages/ab"},
-                        {
-                            "url": (
-                                "https://files.pythonhosted.org/simple/oreo4/index.html"
-                            )
-                        },
-                        {
-                            "url": (
-                                "https://files.pythonhosted.org/packages/ab/"
-                                "oreo4-1.0.tar.gz"
-                            )
-                        },
-                        {
-                            "url": (
-                                "https://files.pythonhosted.org/packages/ab/noside.tar.gz"
-                            )
-                        },
-                        {
-                            "url": (
-                                "https://files.pythonhosted.org/packages/ab/"
-                                "missing.tar.gz"
-                            )
-                        },
-                    ]
-                }
+        json.dumps({
+            "releases": {
+                "1.0": [
+                    {"url": "https://files.pythonhosted.org/"},
+                    {"url": "https://files.pythonhosted.org/packages/"},
+                    {"url": "https://files.pythonhosted.org/packages"},
+                    {"url": "https://files.pythonhosted.org/packages/ab"},
+                    {"url": "https://files.pythonhosted.org/simple/oreo4/index.html"},
+                    {
+                        "url": (
+                            "https://files.pythonhosted.org/packages/ab/"
+                            "oreo4-1.0.tar.gz"
+                        )
+                    },
+                    {"url": "https://files.pythonhosted.org/packages/ab/noside.tar.gz"},
+                    {
+                        "url": (
+                            "https://files.pythonhosted.org/packages/ab/"
+                            "missing.tar.gz"
+                        )
+                    },
+                ]
             }
-        ),
+        }),
         encoding="utf-8",
     )
     blob.write_bytes(b"release-blob")
@@ -2638,6 +2600,60 @@ def test_delete_missing_packages_does_not_remove_directories(
         "https://files.pythonhosted.org/simple/oreo4/index.html",
     ):
         assert mirror._release_blob_path(url) is None
+
+
+def _package_file_url(*parts: str) -> str:
+    return "https://files.example.test/packages/" + "/".join(parts)
+
+
+def test_file_url_to_local_path_stays_inside_the_mirror(
+    mirror: BandersnatchMirror,
+) -> None:
+    """A normal release file URL stays strictly inside the mirror."""
+    web_root = mirror.webdir.resolve()
+    mirror_root = mirror.homedir.resolve()
+    packages_root = (web_root / "packages").resolve()
+    for url, name in (
+        (_package_file_url("ab", "pkg-1.0.whl"), "pkg-1.0.whl"),
+        (_package_file_url("ab", "pkg-1.0.whl.metadata"), "pkg-1.0.whl.metadata"),
+    ):
+        path = mirror._file_url_to_local_path(url)
+        resolved = path.resolve()
+        assert resolved.is_relative_to(mirror_root)
+        assert resolved.is_relative_to(packages_root)
+        assert resolved != packages_root
+        assert resolved != mirror_root
+        assert resolved.name == name
+        assert path == mirror.webdir / "packages" / "ab" / name
+
+
+def test_file_url_to_local_path_rejects_paths_outside_the_mirror(
+    mirror: BandersnatchMirror,
+) -> None:
+    """Release file URLs that leave the mirror, or name a directory, are refused."""
+    kept = mirror.webdir / "simple" / "keep.html"
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_bytes(b"keep")
+    parent = ".."
+    encoded_parent = "%2e%2e"
+    refused = [
+        "https://files.example.test/simple/pkg/index.html",
+        "https://files.example.test/packages",
+        _package_file_url("ab", "pkg-1.0.whl") + "/",
+        _package_file_url(parent, parent),
+        _package_file_url(parent, "simple", "keep.html"),
+        _package_file_url("."),
+        _package_file_url(
+            encoded_parent, encoded_parent, encoded_parent, "neighbor.bin"
+        ),
+    ]
+    for url in refused:
+        with pytest.raises(RuntimeError, match="invalid download URL"):
+            mirror._file_url_to_local_path(url)
+        assert utils.local_release_file_path(mirror.webdir, url) is None
+    assert kept.read_bytes() == b"keep"
+    assert mirror.homedir.is_dir()
+    assert (mirror.webdir / "packages").is_dir()
 
 
 if __name__ == "__main__":

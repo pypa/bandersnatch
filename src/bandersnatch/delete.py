@@ -9,12 +9,12 @@ from configparser import ConfigParser
 from functools import partial
 from json import JSONDecodeError, load
 from pathlib import Path
-from urllib.parse import urlparse
 
 from packaging.utils import canonicalize_name
 
 from .master import Master
 from .storage import storage_backend_plugins
+from .utils import local_release_file_path
 from .verify import get_latest_json
 
 logger = logging.getLogger(__name__)
@@ -135,8 +135,13 @@ async def delete_packages(config: ConfigParser, args: Namespace, master: Master)
 
             for _release, blobs in package_data["releases"].items():
                 for blob in blobs:
-                    url_parts = urlparse(blob["url"])
-                    blob_path = web_base_path / url_parts.path[1:]
+                    blob_path = local_release_file_path(web_base_path, blob["url"])
+                    if blob_path is None:
+                        logger.info(
+                            "Skipping release URL that is not a file under "
+                            + "the mirror packages directory"
+                        )
+                        continue
                     delete_coros.append(delete_path(blob_path, args.dry_run))
                     # PEP 658/714 core metadata file mirrored alongside the blob
                     metadata_path = blob_path.with_name(f"{blob_path.name}.metadata")

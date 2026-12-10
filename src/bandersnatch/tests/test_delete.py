@@ -1,7 +1,7 @@
 import os
 from argparse import Namespace
 from configparser import ConfigParser
-from json import loads
+from json import dumps, loads
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, patch
@@ -15,7 +15,7 @@ from bandersnatch.delete import delete_packages, delete_path, delete_simple_page
 from bandersnatch.errors import PackageNotFound
 from bandersnatch.master import Master
 from bandersnatch.mirror import BandersnatchMirror
-from bandersnatch.utils import find
+from bandersnatch.utils import find, local_release_file_path
 
 EXPECTED_WEB_BEFORE_DELETION = """\
 json
@@ -267,3 +267,65 @@ async def test_delete_package_json_not_exists(
     assert await delete_packages(config, args, master) == 0
     assert not index_page.exists()
     assert not package_simple_dir.exists()
+
+
+def _package_file_url(*parts: str) -> str:
+    return "https://files.example.test/packages/" + "/".join(parts)
+
+
+@pytest.mark.asyncio
+async def test_delete_packages_refuses_release_url_outside_mirror() -> None:
+    """delete refuses a release URL that leaves the mirror and still removes a local file.
+
+    The decoy files live in the same temporary directory as the mirror, outside
+    the mirror directory. They are files, not directories.
+    """
+    args = _fake_args()
+    args.dry_run = False
+    args.pypi_packages = ["cooper"]
+    config = _fake_config()
+    config["mirror"]["hash-index"] = "false"
+    master = Master("https://unittest.org")
+    parent = ".."
+    encoded_parent = "%2e%2e"
+    with TemporaryDirectory() as td:
+        root = Path(td)
+        mirror_dir = root / "mirror"
+        web = mirror_dir / "web"
+        good = web / "packages" / "7b" / "cooper-1.0.whl"
+        good.parent.mkdir(parents=True)
+        good.write_bytes(b"wheel")
+        good.with_name(f"{good.name}.metadata").write_bytes(b"meta")
+        decoy = root / "decoy.bin"
+        encoded = root / "encoded.bin"
+        decoy.write_bytes(b"keep")
+        encoded.write_bytes(b"keep")
+        literal_url = _package_file_url(parent, parent, parent, decoy.name)
+        encoded_url = _package_file_url(
+            encoded_parent, encoded_parent, encoded_parent, encoded.name
+        )
+        assert local_release_file_path(web, literal_url) is None
+        assert local_release_file_path(web, encoded_url) is None
+        package_json = {
+            "releases": {
+                "1.0": [
+                    {"url": _package_file_url("7b", good.name)},
+                    {"url": literal_url},
+                    {"url": encoded_url},
+                ]
+            }
+        }
+        json_path = web / "json" / "cooper"
+        json_path.parent.mkdir(parents=True)
+        json_path.write_text(dumps(package_json), encoding="utf-8")
+        config["mirror"]["directory"] = str(mirror_dir)
+
+        assert await delete_packages(config, args, master) == 0
+
+        assert not good.exists()
+        assert not good.with_name(f"{good.name}.metadata").exists()
+        assert decoy.read_bytes() == b"keep"
+        assert encoded.read_bytes() == b"keep"
+        assert mirror_dir.is_dir()
+        assert (web / "packages").is_dir()
+        assert not json_path.exists()

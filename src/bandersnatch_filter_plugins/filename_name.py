@@ -126,11 +126,11 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
                 self._patterns.extend(["macosx_", "macosx-"])
                 self._packagetypes.extend(["bdist_dmg"])
 
-            elif lplatform in ("freebsd"):
+            elif lplatform in "freebsd":
                 # concerns only very few files
                 self._patterns.extend([".freebsd", "-freebsd"])
 
-            elif lplatform in ("linux"):
+            elif lplatform in "linux":
                 self._patterns.extend(self._linuxPlatformTypes)
                 self._packagetypes.extend(["bdist_rpm"])
 
