@@ -118,25 +118,33 @@ jq -e '[.[] | select(.bucket != "pass")] | length == 0' <<<"$s" >/dev/null \
   || jq -r '.[] | select(.bucket != "pass") | "  \(.bucket)\t\(.name)"' <<<"$s"
 ```
 
-**Known flake: `codecov/project` reports a transient `-0.10%` that later self-heals.** CI uploads
-coverage from *every* matrix job (`ci.yml`, 4 Pythons x 3 OSes = 12 uploads), and codecov computes
-the `project` status from whatever has arrived so far. When it fires after only ~10 of the 12
-uploads have landed it reports e.g. `91.96% (-0.10%)` and goes red; once the stragglers arrive the
-commit reconciles to the true value and the check flips green on its own. Verified via the codecov
-API — a red PR head and its green base had **identical** totals (`92.06%`, 5028 lines / 4629 hits
-/ 256 misses), differing only in session count (10 vs 12).
+**Codecov waits for every coverage upload (`codecov.yml`).** Every CI matrix job uploads
+coverage: `ci.yml` runs 4 Pythons x macOS/windows (8 jobs), and `ci_ubuntu.yml` runs 4 Pythons x
+ubuntu (4 jobs), for **12 uploads**. Before #2347, codecov posted the `project` status from
+whatever had arrived so far. After only ~10 of the 12 uploads it reported e.g.
+`91.96% (-0.10%)` and went red, then flipped green once the rest landed. This showed up as a
+recurring false red on Dependabot pin bumps. `codecov.yml` now sets `after_n_builds: 12` (under
+both `codecov.notify` and `comment`) plus `wait_for_ci: true`, so codecov reports only on the
+complete set.
 
-So a red `codecov/project` on a pin bump is almost never a real regression — but **do not merge
-through it**. Re-check a few minutes later and it will normally be green; merge then. Confirm with:
+- **Keep `after_n_builds` equal to the total number of jobs in both workflows.** Any change to
+  the Python or OS matrix in `ci.yml` or `ci_ubuntu.yml` must update it, along with the count in
+  the `codecov.yml` header comment. If it's set **higher** than the real job count, codecov
+  never reports at all (the status just sits pending). If it's set lower, the partial-upload
+  false reds come back.
+- `coverage.status.project.default.threshold: 0.5%` is a deliberate second line of defence, in
+  case an upload is actually lost rather than late. Keep it. `after_n_builds` is the real fix;
+  the threshold only absorbs sub-0.5% drift from a missing upload.
+
+If `codecov/project` is red anyway, **do not merge through it**. Check whether uploads are missing:
 
 ```bash
 curl -s "https://api.codecov.io/api/v2/github/pypa/repos/bandersnatch/commits/<sha>" \
   | jq '{coverage: .report.totals.coverage, sessions: (.report.sessions | length)}'
 ```
 
-Fewer sessions than the matrix size means uploads are still landing, not that coverage dropped. The
-durable fix is a `codecov.yml` setting `after_n_builds` to the full matrix count so codecov waits
-for every upload before reporting (a project `threshold` would only mask it).
+Fewer than 12 sessions means an upload was lost or a job didn't run: rerun the failed CI job.
+Exactly 12 sessions with a drop beyond the threshold is a real regression to investigate.
 
 **Claude needs local permission for this.** Approving and merging are blocked by Claude Code's
 auto-mode classifier unless these rules exist in a settings file — user-level
