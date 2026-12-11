@@ -120,7 +120,7 @@ async def delete_packages(config: ConfigParser, args: Namespace, master: Master)
                 )
             else:
                 logger.error(f"{json_full_path} does not exist. Pulling from PyPI")
-                await get_latest_json(master, json_full_path, executor, False)
+                await get_latest_json(master, json_full_path, storage_backend, executor)
         if not json_full_path.exists():
             logger.info(
                 f"No json file for {package} found, skipping blob file cleaning"

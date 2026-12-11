@@ -16,11 +16,10 @@ from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
-import aiohttp
 from humanfriendly import format_size
 
+from .errors import PackageNotFound
 from .filter import LoadedFilters
 from .master import Master
 from .mirror import fetch_and_store
@@ -126,33 +125,26 @@ def on_error(stop_on_error: bool, exception: BaseException, package: str) -> Non
 async def get_latest_json(
     master: Master,
     json_path: Path,
+    storage_backend: Storage,
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     delete_removed_packages: bool = False,
 ) -> None:
-    url_parts = urlparse(master.url)
-    url = f"{url_parts.scheme}://{url_parts.netloc}/pypi/{json_path.name}/json"
-    logger.debug(f"Updating {json_path.name} json from {url}")
-    new_json_path = json_path.parent / f"{json_path.name}.new"
     try:
-        await master.url_fetch(url, new_json_path, executor)
-    except aiohttp.ClientResponseError as e:
-        if e.status == 404:
-            # A 404 means that the package has been removed from PyPI.
-            # Allow function to continue, and remove package files if applicable.
-            # write a blank json file to make the deletion process go through
-            pass
-        else:
-            raise
-    if new_json_path.exists():
-        json_path.write_bytes(new_json_path.read_bytes())
-        new_json_path.unlink()
-    else:
-        logger.error(
-            f"{str(new_json_path)} does not exist - Did not get new JSON metadata"
-        )
-        if delete_removed_packages and json_path.exists():
-            logger.debug(f"Unlinking {json_path} - assuming it does not exist upstream")
-            json_path.unlink()
+        # Verify has no expected serial; like the old url_fetch path, accept
+        # upstreams that do not send X-PYPI-LAST-SERIAL.
+        metadata = await master.get_package_metadata(json_path.name, serial=None)
+    except PackageNotFound:
+        if delete_removed_packages:
+            json_path.unlink(missing_ok=True)
+        return
+
+    def save_json() -> None:
+        json_path.parent.mkdir(parents=True, exist_ok=True)
+        with storage_backend.rewrite(json_path, encoding="utf-8") as stream:
+            json.dump(metadata, stream, indent=4, sort_keys=True)
+
+    # Storage writes block (S3 uploads on close), so keep them off the loop.
+    await asyncio.get_running_loop().run_in_executor(executor, save_json)
 
 
 def _path_key(path: str) -> int:
@@ -321,7 +313,9 @@ async def load_package(
     if args.json_update:
         if not args.dry_run:
             try:
-                await get_latest_json(master, json_full_path, executor, args.delete)
+                await get_latest_json(
+                    master, json_full_path, storage_backend, executor, args.delete
+                )
             except Exception as e:
                 on_error(stop_on_error, e, package=json_file)
         else:

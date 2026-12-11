@@ -6,6 +6,7 @@
 
 ## Bug Fixes
 
+- `verify --json-update` and `delete` now fetch package JSON through the same metadata request as `mirror` and write it through the configured storage backend, so refreshed JSON lands in S3 when using the S3 backend. `PR #2437`
 - Keep a release file path inside the mirror directory. A package file URL can be made to point outside the mirror directory. `PR #2430`
 
 # 8.3.0
