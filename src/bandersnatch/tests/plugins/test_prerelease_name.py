@@ -108,7 +108,7 @@ def test_prerelease_plugin_keeps_final_post_and_unparsable_versions() -> None:
     mock_config(_PRERELEASE_CONFIG)
     mirror = BandersnatchMirror(Path("."), Master(url="https://foo.bar.com"))
     pkg = Package("foo", serial=1)
-    releases = {
+    releases: dict[str, dict] = {
         version: {} for version in ("1.0", "1.0.post1", "1!2.0", "not-a-version")
     }
     pkg._metadata = {

@@ -67,6 +67,6 @@ class PreReleaseFilter(FilterReleasePlugin):
         # The patterns only cover the common spellings. PEP 440 also accepts
         # "1.0a", "1.0c1", "1.0.dev", "1.0.RC1", "1.0-beta.2" and so on.
         try:
-            return Version(version).is_prerelease
+            return bool(Version(version).is_prerelease)
         except InvalidVersion:
             return False
