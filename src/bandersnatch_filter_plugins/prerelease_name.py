@@ -3,6 +3,7 @@ import re
 from re import Pattern
 
 from packaging.utils import canonicalize_name
+from packaging.version import InvalidVersion, Version
 
 from bandersnatch.filter import FilterReleasePlugin
 
@@ -58,4 +59,14 @@ class PreReleaseFilter(FilterReleasePlugin):
         version = metadata["version"]
         if self.package_names and name not in self.package_names:
             return True
-        return not any(pattern.match(version) for pattern in self.patterns)
+        return not self._is_prerelease(version)
+
+    def _is_prerelease(self, version: str) -> bool:
+        if any(pattern.match(version) for pattern in self.patterns):
+            return True
+        # The patterns only cover the common spellings. PEP 440 also accepts
+        # "1.0a", "1.0c1", "1.0.dev", "1.0.RC1", "1.0-beta.2" and so on.
+        try:
+            return Version(version).is_prerelease
+        except InvalidVersion:
+            return False
