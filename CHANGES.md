@@ -1,5 +1,9 @@
 # Unreleased
 
+## Documentation
+
+- Show how to generate an allowlist from PyPI download rankings and mirror just those projects. `PR #2439`
+
 ## Other
 
 - Explain why `size_project_metadata` skips a project in debug logs, including its total release file size and the configured limit. `PR #2429`
