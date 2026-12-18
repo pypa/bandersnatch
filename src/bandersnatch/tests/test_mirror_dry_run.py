@@ -70,6 +70,10 @@ def test_preview_mirror(
     corrupt = root / "web/packages/2.7/f/foo/foo.whl"
     corrupt.parent.mkdir(parents=True)
     corrupt.write_bytes(b"corrupt")
+    # A full preview must find foo even when only another project has local JSON.
+    local_json = root / "web/json"
+    local_json.mkdir()
+    (local_json / "filtered-meta").write_text('{"info": {"name": "filtered-meta"}}')
     paths = list(root.rglob("*"))
     before = {p: p.stat().st_mtime_ns for p in paths}
     projects = {"foo": 9, "ignored": 10, "filtered-meta": 11}
