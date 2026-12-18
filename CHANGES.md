@@ -1,5 +1,9 @@
 # Unreleased
 
+## Documentation
+
+- Show how to generate an allowlist from PyPI download rankings and mirror just those projects. `PR #2439`
+
 ## Other
 
 - Explain how to check mirror completeness and why `verify` can miss entire projects. `PR #2447`
