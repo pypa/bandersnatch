@@ -124,16 +124,36 @@ bandersnatch does not keep much local state in addition to the mirrored data.
 In general you can just keep rerunning `bandersnatch mirror` to make it fix
 errors.
 
-If you want to force bandersnatch to check everything against the master PyPI:
+#### Checking mirror completeness
 
-- run `bandersnatch mirror --force-check` to move status files if they exist in your mirror directory in order get a full sync.
+Disk usage, directory counts, and PyPI project totals alone cannot establish
+completeness. Filters can exclude projects or files, PyPI changes between
+syncs, and saved JSON metadata and generated indexes can cover different
+sets of projects.
 
-Be aware that full syncs likely take hours depending on PyPI's performance and your network latency and bandwidth.
+To preview pending downloads without changing the mirror, run
+`bandersnatch mirror --force-check --dry-run` (available since 8.3.0).
+The preview checks the full upstream project list with your configured
+filters, which can be expensive. If a `todo` list exists, it takes precedence
+even with `--force-check`. Run `bandersnatch mirror` to finish that work
+before previewing the full list.
+
+Run `bandersnatch mirror --force-check` for a full sync, which can take hours.
+To repair a known project such as Poetry, run `bandersnatch sync poetry`.
+
+`bandersnatch verify` checks release files referenced by locally saved JSON
+metadata. Success does not mean every upstream project is present.
+`bandersnatch verify --json-update` refreshes metadata only for projects
+already in `web/json`, so it cannot discover missing projects.
+
+**Defer `bandersnatch verify --delete` while investigating completeness.**
+It removes unreferenced files, and incomplete metadata can leave legitimate
+release files unreferenced.
 
 #### Other Commands
 
 - `bandersnatch delete --help` - Allows you to specify package(s) to be removed from your mirror (*dangerous*)
-- `bandersnatch verify --help` - Crawls your repo and fixes any missed files + deletes any unowned files found (*dangerous*)
+- `bandersnatch verify --help` - Shows options for checking release files against local metadata
 
 `verify --delete` builds a temporary SQLite index of release-file paths before
 removing unreferenced files. For large mirrors, choose a temporary directory
