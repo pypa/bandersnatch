@@ -113,9 +113,8 @@ def get_requirement_files(allowlist: "SectionProxy") -> Iterator[Path]:
         if requirement_line.strip().find("*") >= 0:
             files = sorted(requirements_path.glob(requirement_line.strip()))
             for file in files:
-                requirement = file.name
-                logger.debug("considering %s", requirements_path / requirement)
-                yield requirements_path / requirement
+                logger.debug("considering %s", file)
+                yield file
         else:
             requirement = requirement_line.strip()
             logger.debug("considering %s", requirements_path / requirement)
