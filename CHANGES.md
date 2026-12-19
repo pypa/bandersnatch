@@ -7,7 +7,7 @@
 
 ## Bug Fixes
 
-- Preserve subdirectories when matching requirements files with an allowlist glob such as `*/requirements.txt`.
+- Preserve subdirectories when matching requirements files with an allowlist glob such as `*/requirements.txt`. `PR #2448`
 - `verify --json-update` and `delete` now fetch package JSON through the same metadata request as `mirror` and write it through the configured storage backend, so refreshed JSON lands in S3 when using the S3 backend. `PR #2437`
 - Keep a release file path inside the mirror directory. A package file URL can be made to point outside the mirror directory. `PR #2430`
 - Filter every PEP 440 pre-release spelling (such as `1.0a`, `1.0c1`, `1.0.dev`, `1.0.RC1`) in `prerelease_release`. `PR #2440`
