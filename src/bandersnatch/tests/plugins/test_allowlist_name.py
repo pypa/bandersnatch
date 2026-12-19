@@ -513,6 +513,33 @@ requirements =
     assert "baz" not in mirror.packages_to_sync
 
 
+def test_requirements_glob_preserves_subdirectories(tmp_path: Path) -> None:
+    for directory, package in [("app", "foo"), ("tools", "bar")]:
+        (tmp_path / directory).mkdir()
+        (tmp_path / directory / "requirements.txt").write_text(f"{package}==1.0\n")
+    (tmp_path / "requirements.txt").write_text("baz==2.0\n")
+
+    mock_config(f"""\
+[plugins]
+enabled =
+    project_requirements
+    project_requirements_pinned
+[allowlist]
+requirements_path = {tmp_path}
+requirements =
+    */requirements.txt
+""")
+    filters = bandersnatch.filter.LoadedFilters()
+    (project,) = filters.filter_project_plugins()
+    (release,) = filters.filter_release_plugins()
+
+    for name in ("foo", "bar"):
+        assert project.filter({"info": {"name": name}})
+        assert release.filter({"info": {"name": name}, "version": "1.0"})
+        assert not release.filter({"info": {"name": name}, "version": "2.0"})
+    assert not project.filter({"info": {"name": "baz"}})
+
+
 def test__allowlist_requirements__filter__requirements__utf16__encoding(
     tmp_path: Path,
 ) -> None:
