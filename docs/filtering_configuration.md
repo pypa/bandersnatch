@@ -115,10 +115,22 @@ platforms =
     freebsd
 ```
 
-`allowlist_project` matches normalized project names exactly and does not
-resolve dependencies. Add any missing dependencies to the list or use
-[`project_requirements`](#requirements-files-filtering) with a requirements
-file that includes them.
+```{warning}
+Bandersnatch does **not** resolve dependencies, directly or recursively.
+`allowlist_project` matches normalized project names exactly and mirrors only
+the projects you list. For example, allowlisting `boto3` does not mirror
+`botocore` or `s3transfer`, nor their own dependencies such as
+`python-dateutil`. A top-N list from download rankings usually includes many
+popular dependencies, but it is not guaranteed to be complete.
+
+If clients install only from your mirror, with no fallback to PyPI, an install
+fails as soon as any dependency is missing. Resolve the full dependency tree
+of the projects you need (for example with `pip-compile` or
+`uv pip compile`) and add every resolved project to the list, or use
+[`project_requirements`](#requirements-files-filtering) with the resolved
+requirements file. Automatic resolution is tracked in
+[issue #2441](https://github.com/pypa/bandersnatch/issues/2441).
+```
 
 `exclude_platform` filters individual release files. Enable it in `[plugins]`
 and list platforms under `[blocklist]` even when you use an allowlist.
