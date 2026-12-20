@@ -76,7 +76,8 @@ bandersnatch/bin/bandersnatch --help
   to choose your own list. Use platform filters to skip Windows and macOS binaries.
 - Run `bandersnatch mirror` again. It will populate your mirror with the
   current status of the selected PyPI packages.
-  Current mirror package size can be seen here: <https://pypi.org/stats/>
+  For the total size of packages on PyPI, see <https://pypi.org/stats/>.
+  To measure your mirror, see [Checking local disk usage](#checking-local-disk-usage).
 - Run `bandersnatch mirror` regularly to update your mirror with any
   intermediate changes.
 
@@ -124,6 +125,25 @@ are also another alternative in today's modern world.
 bandersnatch does not keep much local state in addition to the mirrored data.
 In general you can just keep rerunning `bandersnatch mirror` to make it fix
 errors.
+
+#### Checking local disk usage
+
+On Linux and macOS with the filesystem backend, run `df -h /srv/pypi`
+to check available space without scanning the mirror. Replace
+`/srv/pypi` with your configured `directory`. The figures cover the
+entire filesystem.
+
+For frequent checks, a dedicated filesystem lets you track the mirror
+separately. For example, if you mount a volume at `web/packages`,
+run `df -h /srv/pypi/web/packages` to check the package volume.
+
+On a shared filesystem, `du -sh /srv/pypi` walks the directory tree to
+measure disk usage. If the mirror directory or `web/packages` is a
+symbolic link, run `du -sh` on its target to measure that directory.
+
+Summing file sizes in saved project JSON can count files excluded by
+filters or missing locally. `bandersnatch mirror --dry-run` estimates the
+size of downloads for that run, which can be zero even on a full disk.
 
 #### Checking mirror completeness
 
