@@ -78,6 +78,77 @@ packages =
     ptr
 ```
 
+## Mirroring a subset of PyPI
+
+Bandersnatch does not bundle an allowlist of popular packages because download
+rankings change and a bundled list would quickly go stale. The community
+maintains [Top PyPI Packages](https://hugovk.github.io/top-pypi-packages/)
+independently of Bandersnatch and updates the rankings monthly.
+
+Run this command to print the 1,000 most downloaded projects, indented for
+`bandersnatch.conf`. Change `1000` to adjust the list length.
+
+```shell
+curl -fsSL https://hugovk.github.io/top-pypi-packages/top-pypi-packages.min.json \
+  | python -c 'import json, sys; print("\n".join("    " + row["project"] for row in json.load(sys.stdin)["rows"][:1000]))'
+```
+
+For a Linux mirror, add these settings to your existing `bandersnatch.conf`.
+Replace the two example names under `packages` with the command's output,
+keeping the indentation. Rerun the command to refresh the list.
+
+```ini
+[plugins]
+enabled =
+    allowlist_project
+    exclude_platform
+
+[allowlist]
+packages =
+    numpy
+    requests
+
+[blocklist]
+platforms =
+    windows
+    macos
+    freebsd
+```
+
+```{warning}
+Bandersnatch does **not** resolve dependencies, directly or recursively.
+`allowlist_project` matches normalized project names exactly and mirrors only
+the projects you list. For example, allowlisting `boto3` does not mirror
+`botocore` or `s3transfer`, nor their own dependencies such as
+`python-dateutil`. A top-N list from download rankings usually includes many
+popular dependencies, but it is not guaranteed to be complete.
+
+If clients install only from your mirror, with no fallback to PyPI, an install
+fails as soon as any dependency is missing. Resolve the full dependency tree
+of the projects you need (for example with `pip-compile` or
+`uv pip compile`) and add every resolved project to the list, or use
+[`project_requirements`](#requirements-files-filtering) with the resolved
+requirements file. Automatic resolution is tracked in
+[issue #2441](https://github.com/pypa/bandersnatch/issues/2441).
+```
+
+`exclude_platform` filters individual release files. Enable it in `[plugins]`
+and list platforms under `[blocklist]` even when you use an allowlist.
+These exclusions skip Windows, macOS and FreeBSD binaries while keeping
+Linux wheels, pure-Python wheels (`*-none-any.whl`) and source distributions.
+If you don't need older versions, also enable
+[`latest_release`](#keep-only-latest-releases) and set `keep` in `[latest_release]`.
+
+Before a large sync, preview the files and estimated download size.
+
+```shell
+bandersnatch -c bandersnatch.conf mirror --dry-run
+```
+
+To test the filters on a new mirror, try the two example projects first.
+Check that the preview lists Linux wheels for NumPy, pure-Python wheels for
+Requests and source distributions for both, with no `win_amd64` or `macosx_` wheels.
+
 ## Metadata Filtering
 
 Packages and release files may be selected by filtering on specific metadata value.
