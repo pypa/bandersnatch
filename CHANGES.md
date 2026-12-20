@@ -7,6 +7,7 @@
 
 ## Other
 
+- Test that syncing without filter plugins keeps non-PEP 440 release files and lists them in the JSON Simple index. `PR #2450`
 - Explain how to check mirror completeness and why `verify` can miss entire projects. `PR #2447`
 - Explain why `size_project_metadata` skips a project in debug logs, including its total release file size and the configured limit. `PR #2429`
 
