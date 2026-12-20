@@ -2,6 +2,7 @@
 
 ## Documentation
 
+- Explain how to check local mirror disk usage on the filesystem backend. `PR #2449`
 - Show how to generate an allowlist from PyPI download rankings and mirror just those projects. `PR #2439`
 
 ## Other
