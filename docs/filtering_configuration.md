@@ -116,20 +116,17 @@ platforms =
 ```
 
 ```{warning}
-Bandersnatch does **not** resolve dependencies, directly or recursively.
-`allowlist_project` matches normalized project names exactly and mirrors only
-the projects you list. For example, allowlisting `boto3` does not mirror
-`botocore` or `s3transfer`, nor their own dependencies such as
+By default, bandersnatch does **not** resolve dependencies, directly or
+recursively. `allowlist_project` matches normalized project names exactly and
+mirrors only the projects you list. For example, allowlisting `boto3` does not
+mirror `botocore` or `s3transfer`, nor their own dependencies such as
 `python-dateutil`. A top-N list from download rankings usually includes many
 popular dependencies, but it is not guaranteed to be complete.
 
 If clients install only from your mirror, with no fallback to PyPI, an install
-fails as soon as any dependency is missing. Resolve the full dependency tree
-of the projects you need (for example with `pip-compile` or
-`uv pip compile`) and add every resolved project to the list, or use
-[`project_requirements`](#requirements-files-filtering) with the resolved
-requirements file. Automatic resolution is tracked in
-[issue #2441](https://github.com/pypa/bandersnatch/issues/2441).
+fails as soon as any dependency is missing. Turn on
+[recursive dependency resolution](#recursive-dependency-resolution) to add
+every dependency automatically.
 ```
 
 `exclude_platform` filters individual release files. Enable it in `[plugins]`
@@ -190,6 +187,122 @@ requirements_path = /requirements
 requirements =
     requirements-*.txt
 ```
+
+## Recursive dependency resolution
+
+Set `resolve_dependencies = true` in `[allowlist]` and bandersnatch also
+mirrors every transitive dependency of the allowlisted packages, so clients
+can install them from the mirror alone. It works with all four allowlist
+plugins: `allowlist_project` and `allowlist_release` resolve `packages`, and
+`project_requirements` and `project_requirements_pinned` resolve the
+requirements files.
+
+bandersnatch doesn't resolve dependencies itself. It runs
+[uv](https://docs.astral.sh/uv/) (`uv pip compile`), which is an optional
+extra:
+
+```shell
+pip install "bandersnatch[resolver]"
+```
+
+The Docker image includes it. With `resolve_dependencies = true` and no usable
+uv (missing, won't run, or older than 0.7.0), bandersnatch stops
+before syncing and says where it looked. It never falls back to mirroring the
+allowlist without its dependencies.
+
+```ini
+[plugins]
+enabled =
+    allowlist_project
+    allowlist_release
+
+[allowlist]
+packages =
+    requests
+    django>=5.0
+resolve_dependencies = true
+; Resolve once per python version and mirror the union. Default: the python
+; bandersnatch runs on.
+resolver_python_versions =
+    3.12
+    3.13
+    3.14
+```
+
+All the options, which live in `[allowlist]`:
+
+| Option                     | Default                                      | Meaning                                                                                                                                                                                                                                                                                                                      |
+| -------------------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `resolve_dependencies`     | `false`                                      | Turn resolution on.                                                                                                                                                                                                                                                                                                          |
+| `resolver`                 | `uv`                                         | The resolver backend. `uv` is the only one.                                                                                                                                                                                                                                                                                  |
+| `resolver_python_versions` | the running python                           | Python versions to resolve for, one per line.                                                                                                                                                                                                                                                                                |
+| `resolver_platforms`       | `universal`                                  | `universal` resolves for every platform and environment marker at once. Or list uv target platforms, one per line (for example `x86_64-manylinux_2_28`, `aarch64-apple-darwin`): one resolution runs per python version and platform.                                                                                        |
+| `resolver_pin_versions`    | `false`                                      | `false` mirrors every version of a resolved dependency (subject to your other filters), which leaves clients room to resolve differently. `true` mirrors only the resolved versions: a much smaller mirror, but clients must resolve to exactly those versions. Explicitly listed packages always keep their own specifiers. |
+| `resolver_cache_ttl`       | `86400`                                      | Seconds to reuse a resolution before resolving again. `0` resolves every run.                                                                                                                                                                                                                                                |
+| `resolver_cache_file`      | `<mirror directory>/allowlist-resolved.json` | Where the resolution is cached. Other storage backends (such as S3) have no default: set a local path, or every run resolves again.                                                                                                                                                                                          |
+| `resolver_index_url`       | `[mirror] master` + `/simple`                | The index uv reads metadata from.                                                                                                                                                                                                                                                                                            |
+| `resolver_output_file`     | none                                         | Write the resolved allowlist, with the chain that pulled in each dependency, to this file for auditing or diffing between runs.                                                                                                                                                                                              |
+| `resolver_uv_path`         | none                                         | Use this uv binary instead of looking for one.                                                                                                                                                                                                                                                                               |
+
+How it behaves:
+
+- **Caching.** Resolving fetches metadata for the whole dependency tree, so
+  bandersnatch caches the result and reuses it for `resolver_cache_ttl` (a day
+  by default). It resolves again sooner when the allowlist or a resolver
+  option changes, so a new upstream dependency is noticed within a day.
+- **Existing mirrors.** A sync normally only looks at packages that changed
+  upstream since the last one. With resolution on, it also syncs every
+  package that is new on the resolved allowlist, or wanted in other versions,
+  since the last successful sync. No `--force-check` is needed.
+  `allowlist-synced.json` in the mirror directory keeps track of this.
+- **uv runs.** Each resolution runs uv once per python version and platform,
+  plus one retry for each package that has no usable wheels there.
+- **Parallelism.** uv fetches metadata with up to `[mirror] workers` requests
+  at once, the same limit as the sync, and through the same
+  [`proxy`](mirror_configuration.md#proxy).
+- **No builds.** uv never builds a package to read its metadata. A package
+  with no wheels for a python version is still allowlisted, but its
+  dependencies there can't be resolved: bandersnatch logs a warning naming it,
+  so you can list them yourself.
+- **Conflicting entries.** The allowlist is resolved as a whole if possible.
+  If entries conflict, each requirements file is resolved on its own, and so
+  is each entry for a package listed more than once (such as `idna==3.9` and
+  `idna==3.10`). All the results are mirrored.
+- **Failures.** If the allowlist still can't be resolved (different packages in
+  one list conflict, or a package doesn't exist), bandersnatch stops with uv's
+  error rather than mirror an incomplete set.
+- **Other filters still apply** to resolved dependencies. A dependency listed
+  in `[blocklist] packages` with `blocklist_project` enabled is not mirrored,
+  with a warning naming it and what needs it. `blocklist_release`,
+  `latest_release`, `prerelease_release`, platform and size filters can
+  remove the very version a dependency resolved to, without a warning.
+- **Environment markers.** An allowlist entry with a marker, such as
+  `foo ; python_version < "3.10"`, is still mirrored. But if its marker is
+  false for every resolved python version, uv resolves nothing for it, so
+  none of its dependencies are added.
+- **Every command that loads the filters resolves.** Resolution runs when the
+  allowlist plugins start, so `mirror`, `mirror --dry-run`, `sync` and
+  `verify` all resolve (once per run, from the cache when it is fresh). With
+  no fresh cache, even `verify` asks the index for the dependency tree's
+  metadata.
+  - `sync <packages>` syncs only the packages you name: it does not add their
+    dependencies to the list. The expanded release filter still applies, so
+    sync the dependencies by name if you need them.
+  - `mirror --dry-run` resolves in memory only: it writes no resolver cache and
+    no `resolver_output_file`.
+
+The INFO log always says which packages are allowlisted explicitly and which
+were added by resolution, with the chain that pulled each one in:
+
+```text
+INFO: Allowlisted explicitly in [allowlist] packages (1): httpx
+INFO: Resolved dependency 'h11' (0.16.0) added to allowlist: required by httpx -> httpcore -> h11
+INFO: Recursive allowlist resolution: 1 explicit packages expanded to 7 (6 added via dependencies, all versions, subject to the other filters) for python 3.12, 3.13, 3.14 [universal]
+INFO: Added via dependency resolution: anyio, certifi, h11, httpcore, idna, typing-extensions
+```
+
+Run with `--debug` to see the uv command lines, uv's raw output, cache hits and
+misses, and how long resolution took.
 
 ### Project Regex Matching
 

@@ -7,6 +7,7 @@ import logging
 import sys
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from json import JSONDecodeError, dump, load
 from pathlib import Path, WindowsPath
@@ -16,8 +17,9 @@ from urllib.parse import urlparse
 
 from filelock import Timeout
 from humanfriendly import format_size
+from packaging.utils import canonicalize_name
 
-from . import utils
+from . import resolver, utils
 from .configuration import validate_config_values
 from .errors import PackageNotFound
 from .filter import LoadedFilters
@@ -345,6 +347,65 @@ class BandersnatchMirror(Mirror):
     def todolist(self) -> Path:
         return self.homedir / "todo"
 
+    @property
+    def wanted_file(self) -> Path:
+        """What `_wanted_packages` was at the last successful sync."""
+        return self.homedir / "allowlist-synced.json"
+
+    def _wanted_packages(self) -> dict[str, list[str]]:
+        """The requirements the filter plugins want mirrored, by package."""
+        wanted: dict[str, set[str]] = {}
+        for plugin in (
+            *self.filters.filter_project_plugins(),
+            *self.filters.filter_release_plugins(),
+        ):
+            for req in plugin.wanted_requirements:
+                wanted.setdefault(canonicalize_name(req.name), set()).add(str(req))
+        return {name: sorted(reqs) for name, reqs in sorted(wanted.items())}
+
+    def _queue_wanted_packages(self) -> None:
+        """Also sync the wanted packages that are new, or wanted in other
+        versions, since the last successful sync. They may not have changed
+        upstream since then, so the changelog doesn't list them."""
+        wanted = self._wanted_packages()
+        if not wanted:
+            return
+        synced: Any = {}
+        if self.storage_backend.exists(self.wanted_file):
+            try:
+                with self.storage_backend.open_file(self.wanted_file, text=True) as fh:
+                    synced = load(fh)
+            except (OSError, ValueError) as e:
+                logger.warning(f"Ignoring unreadable {self.wanted_file}: {e}")
+        if not isinstance(synced, dict):
+            synced = {}
+        queued = {canonicalize_name(name) for name in self.packages_to_sync}
+        new = [
+            name
+            for name, reqs in wanted.items()
+            if name not in queued and synced.get(name) != reqs
+        ]
+        if not new:
+            return
+        logger.info(
+            f"Also syncing {len(new)} packages that are new or changed on the "
+            f"resolved allowlist: {', '.join(new)}"
+        )
+        # Serial 0 bypasses the stale serial check in Package
+        self.packages_to_sync.update(dict.fromkeys(new, 0))
+        self.need_index_sync = True
+
+    def _save_wanted_packages(self) -> None:
+        wanted = self._wanted_packages()
+        if wanted:
+            with self.storage_backend.update_safe(
+                self.wanted_file, mode="w", encoding="utf-8"
+            ) as f:
+                dump(wanted, f, indent=1)
+        elif self.wanted_file.exists():
+            # Resolution is off: updates of its packages are no longer synced
+            self.wanted_file.unlink()
+
     def find_target_serial(self) -> int:
         return max(
             [self.synced_serial] + [int(v) for v in self.packages_to_sync.values()]
@@ -361,6 +422,7 @@ class BandersnatchMirror(Mirror):
         self.packages_to_sync = {}
         logger.info(f"Current mirror serial: {self.synced_serial}")
         self.need_wrapup = True
+        full_sync = False
 
         if self._resume_todo and self.storage_backend.exists(self.todolist):
             # We started a sync previously and left a todo list as well as the
@@ -375,6 +437,7 @@ class BandersnatchMirror(Mirror):
                     self.packages_to_sync[package] = int(serial)
         elif not self.synced_serial:
             logger.info("Syncing all packages.")
+            full_sync = True
             # First get the current serial, then start to sync. This makes us
             # more defensive in case something changes on the server between
             # those two calls.
@@ -390,6 +453,8 @@ class BandersnatchMirror(Mirror):
             # anything todo at all during a changelog-based sync.
             self.need_index_sync = bool(self.packages_to_sync)
 
+        if not full_sync:
+            self._queue_wanted_packages()
         self._filter_packages()
         logger.info(f"Trying to reach serial: {self.target_serial}")
         pkg_count = len(self.packages_to_sync)
@@ -725,6 +790,7 @@ class BandersnatchMirror(Mirror):
         ) as f:
             f.write(self.now.strftime("%Y%m%dT%H:%M:%S\n"))
         self._save()
+        self._save_wanted_packages()
 
     def _bootstrap(self, flock_timeout: float = 1.0) -> None:
         paths = [
@@ -1334,34 +1400,40 @@ async def mirror(
         proxy,
         allow_non_https,
     ) as master:
-        mirror = BandersnatchMirror(
-            homedir,
-            master,
-            storage_backend=storage_backend,
-            stop_on_error=config.getboolean("mirror", "stop-on-error"),
-            workers=config.getint("mirror", "workers"),
-            hash_index=config.getboolean("mirror", "hash-index"),
-            json_save=config_values.json_save,
-            root_uri=config_values.root_uri,
-            digest_name=config_values.digest_name,
-            compare_method=config_values.compare_method,
-            keep_index_versions=config.getint(
-                "mirror", "keep_index_versions", fallback=0
-            ),
-            diff_append_epoch=config_values.diff_append_epoch,
-            diff_full_path=diff_full_path,
-            cleanup=config_values.cleanup,
-            cleanup_todo=config.getboolean("mirror", "cleanup_todo", fallback=False),
-            delete_missing_packages=config.getboolean(
-                "mirror", "delete_missing_packages", fallback=False
-            ),
-            release_files_save=config_values.release_files_save,
-            core_metadata_save=config_values.core_metadata_save,
-            download_mirror=config_values.download_mirror,
-            download_mirror_no_fallback=config_values.download_mirror_no_fallback,
-            simple_format=config_values.simple_format,
-            preview=MirrorPreview(force_check) if dry_run else None,
-        )
+        # The filters load, and the allowlist resolves its dependencies, while
+        # the mirror is built. A dry run resolves in memory only: it writes no
+        # resolver cache or resolver_output_file.
+        with resolver.dry_run() if dry_run else nullcontext():
+            mirror = BandersnatchMirror(
+                homedir,
+                master,
+                storage_backend=storage_backend,
+                stop_on_error=config.getboolean("mirror", "stop-on-error"),
+                workers=config.getint("mirror", "workers"),
+                hash_index=config.getboolean("mirror", "hash-index"),
+                json_save=config_values.json_save,
+                root_uri=config_values.root_uri,
+                digest_name=config_values.digest_name,
+                compare_method=config_values.compare_method,
+                keep_index_versions=config.getint(
+                    "mirror", "keep_index_versions", fallback=0
+                ),
+                diff_append_epoch=config_values.diff_append_epoch,
+                diff_full_path=diff_full_path,
+                cleanup=config_values.cleanup,
+                cleanup_todo=config.getboolean(
+                    "mirror", "cleanup_todo", fallback=False
+                ),
+                delete_missing_packages=config.getboolean(
+                    "mirror", "delete_missing_packages", fallback=False
+                ),
+                release_files_save=config_values.release_files_save,
+                core_metadata_save=config_values.core_metadata_save,
+                download_mirror=config_values.download_mirror,
+                download_mirror_no_fallback=config_values.download_mirror_no_fallback,
+                simple_format=config_values.simple_format,
+                preview=MirrorPreview(force_check) if dry_run else None,
+            )
         changed_packages = await mirror.synchronize(
             specific_packages, sync_simple_index=sync_simple_index
         )

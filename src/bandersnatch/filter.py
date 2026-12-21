@@ -11,6 +11,8 @@ from .configuration import BandersnatchConfig
 if TYPE_CHECKING:
     from configparser import SectionProxy
 
+    from packaging.requirements import Requirement
+
 
 # The API_REVISION is incremented if the plugin class is modified in a
 # backwards incompatible way.  In order to prevent loading older
@@ -34,6 +36,10 @@ class Filter:
 
     name = "filter"
     deprecated_name: str = ""
+    # Packages (and versions) this plugin wants in the mirror. An incremental
+    # sync only looks at packages that changed upstream, so the mirror also
+    # syncs each of these that is new here since its last successful sync.
+    wanted_requirements: "list[Requirement]" = []
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.configuration = BandersnatchConfig()

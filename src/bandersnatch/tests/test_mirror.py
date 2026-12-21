@@ -12,6 +12,7 @@ from typing import Any, NoReturn
 
 import pytest
 from freezegun import freeze_time
+from packaging.requirements import Requirement
 from pytest_mock import MockerFixture
 
 from bandersnatch import utils
@@ -2658,3 +2659,74 @@ def test_file_url_to_local_path_rejects_paths_outside_the_mirror(
 
 if __name__ == "__main__":
     pytest.main(sys.argv)
+
+
+async def _sync_wanted(mirror: BandersnatchMirror, *wanted: str) -> list[str]:
+    """Run an incremental sync with nothing changed upstream, and return the
+    packages it synced."""
+    plugin = mock.Mock(wanted_requirements=[Requirement(w) for w in wanted])
+    plugin.filter.return_value = True
+    mirror.filters = mock.Mock()
+    mirror.filters.filter_project_plugins.return_value = [plugin]
+    for kind in ("release", "metadata", "release_file"):
+        getattr(mirror.filters, f"filter_{kind}_plugins").return_value = []
+    mirror.master.changed_packages = mock.AsyncMock(return_value={})  # type: ignore
+    synced = []
+
+    async def process_package(package: Package) -> None:
+        synced.append(package.name)
+        mirror.record_finished_package(package.raw_name)
+
+    with (
+        mock.patch.object(mirror, "process_package", process_package),
+        mock.patch.object(Package, "update_metadata", mock.AsyncMock()),
+    ):
+        await mirror.synchronize()
+    return synced
+
+
+@pytest.mark.asyncio
+async def test_incremental_sync_adds_new_wanted_packages(
+    mirror: BandersnatchMirror,
+) -> None:
+    """Dependencies new on the resolved allowlist are synced even if they
+    didn't change upstream since the last sync."""
+    mirror.synced_serial = 5
+    assert await _sync_wanted(mirror, "h11", "idna==3.9") == ["h11", "idna"]
+    assert mirror.synced_serial == 5
+    # Nothing new
+    assert await _sync_wanted(mirror, "h11", "idna==3.9") == []
+    # A new package, and another version of a known one
+    assert await _sync_wanted(mirror, "h11", "idna==3.10", "six") == ["idna", "six"]
+    # Off and on again: updates may have been missed in between
+    assert await _sync_wanted(mirror) == []
+    assert not mirror.wanted_file.exists()
+    assert await _sync_wanted(mirror, "h11") == ["h11"]
+
+
+@pytest.mark.asyncio
+async def test_failed_sync_retries_wanted_packages(mirror: BandersnatchMirror) -> None:
+    mirror.synced_serial = 5
+    mirror.errors = True
+    assert await _sync_wanted(mirror, "h11") == ["h11"]
+    assert not mirror.wanted_file.exists()
+    mirror.errors = False
+    assert await _sync_wanted(mirror, "h11") == ["h11"]
+    assert await _sync_wanted(mirror, "h11") == []
+
+
+@pytest.mark.asyncio
+async def test_resumed_sync_adds_wanted_packages(mirror: BandersnatchMirror) -> None:
+    mirror.todolist.write_text("7\nfoo 7")
+    assert await _sync_wanted(mirror, "h11", "foo") == ["foo", "h11"]
+    assert mirror.synced_serial == 7
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("content", ["not json", "[]"])
+async def test_unreadable_wanted_file_is_ignored(
+    mirror: BandersnatchMirror, content: str
+) -> None:
+    mirror.synced_serial = 5
+    mirror.wanted_file.write_text(content)
+    assert await _sync_wanted(mirror, "h11") == ["h11"]

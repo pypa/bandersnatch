@@ -1,5 +1,9 @@
 # Unreleased
 
+## New Features
+
+- Optionally mirror the transitive dependencies of allowlisted packages: set `resolve_dependencies = true` in `[allowlist]`. bandersnatch resolves them with uv (`pip install "bandersnatch[resolver]"`, included in the Docker image), caches the result for a day by default, and logs which packages were added by resolution and what required them. Tested in CI against PyPI on Linux, macOS and Windows. `PR #2453`
+
 ## Documentation
 
 - Explain how to check local mirror disk usage on the filesystem backend. `PR #2449`

@@ -38,11 +38,18 @@ COPY setup.py /bandersnatch
 COPY README.md /bandersnatch
 COPY LICENSE /bandersnatch
 COPY src /bandersnatch/src
+COPY requirements_resolver.txt /bandersnatch
+# The resolver extra (uv) is always installed, so [allowlist]
+# resolve_dependencies works out of the box. uv is pinned like the other
+# requirements, and installed here rather than in the builder so its binary
+# lands in /usr/local/bin.
 RUN if [ ! -z "$WITH_S3" ] \
      ; then \
-     pip --no-cache-dir install /bandersnatch/[s3] \
+     pip --no-cache-dir install -r /bandersnatch/requirements_resolver.txt \
+        /bandersnatch/[s3,resolver] \
      ; else \
-     pip --no-cache-dir install /bandersnatch/ \
+     pip --no-cache-dir install -r /bandersnatch/requirements_resolver.txt \
+        /bandersnatch/[resolver] \
      ; fi
 
 CMD ["python", "/bandersnatch/src/runner.py", "3600"]

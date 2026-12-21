@@ -67,12 +67,12 @@ jobs:
       env:
        TOXENV: INTEGRATION
       run: |
-        python -m pip install .
+        python -m pip install -r requirements_resolver.txt .[resolver]
         python test_runner.py
 
     - name: Run Integration Test (uvloop)
       env:
        TOXENV: INTEGRATION
       run: |
-        python -m pip install .[uvloop]
+        python -m pip install -r requirements_resolver.txt .[uvloop,resolver]
         python test_runner.py

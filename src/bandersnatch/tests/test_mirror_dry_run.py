@@ -266,3 +266,70 @@ def test_preview_missing_config(
     )
     assert main() == 1
     assert not config.exists()
+
+
+def test_preview_resolves_dependencies_without_writing(
+    tmp_path: Path,
+    package_json: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """mirror --dry-run resolves the allowlist's dependencies in memory, but
+    writes neither the resolver cache nor resolver_output_file."""
+    from bandersnatch import resolver
+
+    resolver.clear_memo()
+    calls = []
+
+    class FakeUv:
+        def resolve(
+            self, requirements: Any, python_versions: Any, platforms: Any
+        ) -> Any:
+            calls.append([str(r) for r in requirements])
+            return resolver.ResolutionResult(
+                deps=[
+                    resolver.ResolvedDep("foo", "0.1"),
+                    resolver.ResolvedDep("bar", "1.0", ("foo",)),
+                ]
+            )
+
+    monkeypatch.setattr(
+        resolver,
+        "find_uv",
+        lambda path=None: (Path("/fake/uv"), resolver.MIN_UV_VERSION),
+    )
+    monkeypatch.setattr(resolver, "UvResolver", lambda *a, **kw: FakeUv())
+    root = tmp_path / "mirror"
+    root.mkdir()
+    (root / "generation").write_text("5")
+    (root / "status").write_text("8")
+    output = tmp_path / "resolved.txt"
+    config = tmp_path / "bandersnatch.conf"
+    config.write_text(
+        f"[mirror]\ndirectory = {root}\n[plugins]\nenabled =\n"
+        "    allowlist_project\n    allowlist_release\n"
+        "[allowlist]\npackages =\n    foo\nresolve_dependencies = true\n"
+        f"resolver_output_file = {output}\n"
+    )
+    monkeypatch.setattr(Master, "changed_packages", AsyncMock(return_value={"foo": 9}))
+    monkeypatch.setattr(
+        Master, "get_package_metadata", AsyncMock(return_value=package_json)
+    )
+    monkeypatch.setattr(
+        sys, "argv", ["bandersnatch", "-c", str(config), "mirror", "--dry-run"]
+    )
+    before = {p: p.stat().st_mtime_ns for p in root.rglob("*")}
+    caplog.set_level(logging.INFO)
+    try:
+        assert main() == 0
+    finally:
+        resolver.clear_memo()
+
+    assert calls == [["foo"]]
+    assert "Resolved dependency 'bar' (1.0) added to allowlist" in caplog.text
+    assert "Dry run: not writing the resolver cache" in caplog.text
+    assert not (root / resolver.CACHE_FILENAME).exists()
+    assert not output.exists()
+    assert {p: p.stat().st_mtime_ns for p in root.rglob("*")} == before
+    # The switch is off again after the dry run
+    assert resolver._DRY_RUN is False
