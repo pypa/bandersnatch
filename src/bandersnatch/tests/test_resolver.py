@@ -350,7 +350,7 @@ def test_find_uv_from_path(
     path, version = find_uv()
     assert path == Path("/usr/bin/uv")
     assert str(version) == "0.14.0"
-    assert run.call_args.args[0] == ["/usr/bin/uv", "--version"]
+    assert run.call_args.args[0] == [str(Path("/usr/bin/uv")), "--version"]
 
 
 def test_find_uv_prefers_uv_package(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -437,7 +437,7 @@ def test_uv_resolver_command_and_union(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert run.call_count == 2
     cmd = run.call_args_list[0].args[0]
-    assert cmd[:4] == ["/fake/uv", "pip", "compile", "-"]
+    assert cmd[:4] == [str(Path("/fake/uv")), "pip", "compile", "-"]
     for flag in ("--universal", "--no-build", "--no-config", "--no-python-downloads"):
         assert flag in cmd
     assert cmd[cmd.index("--python-version") + 1] == "3.12"
