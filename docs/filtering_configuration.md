@@ -246,6 +246,14 @@ All the options, which live in `[allowlist]`:
 
 How it behaves:
 
+- **Best effort.** To stay efficient, we are starting with one version of each
+  allowlisted package per python version and platform: the newest that uv can
+  use. For `black>=25.1.0`, every matching `black` release is mirrored, but
+  only the newest one's dependencies are resolved. An older release may need a
+  package that the newest has dropped, or, with `resolver_pin_versions`, a
+  dependency version that isn't mirrored. To cover particular versions, pin
+  each one, such as `black==25.1.0` and `black==26.12.0`. A pin inside a range
+  you also list narrows the resolution to that pin.
 - **Caching.** Resolving fetches metadata for the whole dependency tree, so
   bandersnatch caches the result and reuses it for `resolver_cache_ttl` (a day
   by default). It resolves again sooner when the allowlist or a resolver
