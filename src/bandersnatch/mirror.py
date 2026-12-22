@@ -353,17 +353,24 @@ class BandersnatchMirror(Mirror):
         return self.homedir / "allowlist-synced.json"
 
     def _wanted_packages(self) -> dict[str, list[str]]:
-        """The requirements the filter plugins want mirrored, by package."""
+        """The requirements the filter plugins want mirrored, by package.
+        Leaves out packages a project filter removes, such as blocklisted
+        ones, so they are new again once that filter lets them through."""
+        project_plugins = self.filters.filter_project_plugins()
         wanted: dict[str, set[str]] = {}
         for plugin in (
-            *self.filters.filter_project_plugins(),
+            *project_plugins,
             *self.filters.filter_release_plugins(),
         ):
             for req in plugin.wanted_requirements:
                 wanted.setdefault(canonicalize_name(req.name), set()).add(str(req))
-        return {name: sorted(reqs) for name, reqs in sorted(wanted.items())}
+        return {
+            name: sorted(reqs)
+            for name, reqs in sorted(wanted.items())
+            if all(p.filter({"info": {"name": name}}) for p in project_plugins)
+        }
 
-    def _queue_wanted_packages(self) -> None:
+    async def _queue_wanted_packages(self) -> None:
         """Also sync the wanted packages that are new, or wanted in other
         versions, since the last successful sync. They may not have changed
         upstream since then, so the changelog doesn't list them."""
@@ -391,8 +398,13 @@ class BandersnatchMirror(Mirror):
             f"Also syncing {len(new)} packages that are new or changed on the "
             f"resolved allowlist: {', '.join(new)}"
         )
-        # Serial 0 bypasses the stale serial check in Package
-        self.packages_to_sync.update(dict.fromkeys(new, 0))
+        # With its current serial, a package whose cached metadata is older
+        # than that is retried, not saved as synced without its new releases.
+        serials = {
+            canonicalize_name(name): serial
+            for name, serial in (await self.master.all_packages()).items()
+        }
+        self.packages_to_sync.update({name: serials.get(name, 0) for name in new})
         self.need_index_sync = True
 
     def _save_wanted_packages(self) -> None:
@@ -454,7 +466,7 @@ class BandersnatchMirror(Mirror):
             self.need_index_sync = bool(self.packages_to_sync)
 
         if not full_sync:
-            self._queue_wanted_packages()
+            await self._queue_wanted_packages()
         self._filter_packages()
         logger.info(f"Trying to reach serial: {self.target_serial}")
         pkg_count = len(self.packages_to_sync)

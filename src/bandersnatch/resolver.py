@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Protocol
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
@@ -81,6 +82,23 @@ _NO_WHEELS_RES = (
 _CONFLICT = "No solution found"
 _URL_CREDENTIALS_RE = re.compile(r"(://)[^/\s]+@")
 _PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+# The uv settings taken from our own environment: how uv connects and caches.
+# uv reads UV_* even with --no-config, and most of them (extra indexes,
+# UV_EXCLUDE_NEWER, UV_PRERELEASE, UV_CONSTRAINT...) change the resolution
+# without the resolver cache noticing, so all others are dropped.
+_UV_VARIABLES = frozenset({
+    "UV_CACHE_DIR",
+    "UV_CREDENTIALS_DIR",
+    "UV_HTTP_CONNECT_TIMEOUT",
+    "UV_HTTP_RETRIES",
+    "UV_HTTP_TIMEOUT",
+    "UV_INSECURE_HOST",
+    "UV_KEYRING_PROVIDER",
+    "UV_NATIVE_TLS",
+    "UV_NO_CACHE",
+    "UV_REQUEST_TIMEOUT",
+    "UV_SYSTEM_CERTS",
+})
 
 
 def _redact(text: str) -> str:
@@ -341,7 +359,8 @@ def find_uv(uv_path: str | None = None) -> tuple[Path, Version]:
         proc = subprocess.run(
             [str(uv_bin), "--version"],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=60,
         )
     except (OSError, subprocess.SubprocessError) as e:
@@ -425,8 +444,6 @@ class UvResolver:
             "-",  # requirements come in on stdin
             "--python-version",
             python_version,
-            "--index-url",
-            self.index_url,
             "--no-header",
             "--annotate",
             "--annotation-style",
@@ -446,7 +463,14 @@ class UvResolver:
         return cmd
 
     def _environment(self) -> dict[str, str]:
-        env = dict(os.environ)
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.upper().startswith("UV_") or k.upper() in _UV_VARIABLES
+        }
+        # Not an argument, as it may hold credentials: other users can see the
+        # command line, and a TimeoutExpired traceback prints it
+        env["UV_INDEX_URL"] = self.index_url
         if self.proxy:
             # Drop lowercase spellings too: they would win over ours
             env = {k: v for k, v in env.items() if k.upper() not in _PROXY_VARIABLES}
@@ -485,7 +509,8 @@ class UvResolver:
                 cmd = self._command(python_version, platform, overrides)
                 logger.debug(
                     f"Resolving for {target}: UV_CONCURRENT_DOWNLOADS="
-                    f"{self.concurrency} {_redact(' '.join(cmd))}"
+                    f"{self.concurrency} UV_INDEX_URL={_redact(self.index_url)} "
+                    f"{' '.join(cmd)}"
                 )
                 logger.debug(f"Resolver input for {target}:\n{_redact(stdin.rstrip())}")
                 start = time.monotonic()
@@ -494,7 +519,9 @@ class UvResolver:
                         cmd,
                         input=stdin,
                         capture_output=True,
-                        text=True,
+                        # uv writes UTF-8, whatever the locale says
+                        encoding="utf-8",
+                        errors="replace",
                         env=env,
                         timeout=self.timeout,
                     )
@@ -670,6 +697,8 @@ class AddedDep:
     versions: tuple[str, ...]
     # Shortest chain from an explicit package, ending with this package
     chain: tuple[str, ...]
+    # No wheels for at least one python version or platform. With versions, it
+    # did resolve for another one.
     sdist_only: bool = False
 
     @property
@@ -681,9 +710,17 @@ class AddedDep:
 class AllowlistExpansion:
     """An explicit allowlist and the dependencies resolution added to it."""
 
-    explicit: frozenset[str]
+    roots: tuple[Requirement, ...]
     added: tuple[AddedDep, ...]
     pin_versions: bool
+    # Versions of explicit packages that their own specifiers exclude, but
+    # another entry needs: `app==1` needs `shared==2`, and `shared==1` is
+    # listed in another requirements file.
+    extra_versions: tuple[AddedDep, ...] = ()
+
+    @property
+    def explicit(self) -> frozenset[str]:
+        return frozenset(canonicalize_name(r.name) for r in self.roots)
 
     @property
     def added_names(self) -> set[str]:
@@ -692,10 +729,16 @@ class AllowlistExpansion:
     def requirements(self) -> list[Requirement]:
         """Release-filter requirements for the added dependencies: pinned to
         the resolved versions with resolver_pin_versions, else name only (all
-        versions)."""
-        reqs = []
+        versions). One that didn't resolve everywhere is never pinned, as the
+        version needed there is unknown. extra_versions are always pinned, to
+        widen an explicit entry no more than needed."""
+        reqs = [
+            Requirement(f"{dep.name}=={v}")
+            for dep in self.extra_versions
+            for v in dep.versions
+        ]
         for dep in self.added:
-            if self.pin_versions and dep.versions:
+            if self.pin_versions and dep.versions and not dep.sdist_only:
                 reqs += [Requirement(f"{dep.name}=={v}") for v in dep.versions]
             else:
                 reqs.append(Requirement(dep.name))
@@ -732,7 +775,12 @@ def build_expansion(
                 queue.append(child)
 
     added = [
-        AddedDep(name, tuple(versions[name]), chains.get(name, ()))
+        AddedDep(
+            name,
+            tuple(versions[name]),
+            chains.get(name, ()),
+            sdist_only=name in result.sdist_only,
+        )
         for name in sorted(versions)
         if name not in explicit
     ]
@@ -742,7 +790,26 @@ def build_expansion(
         if name not in explicit and name not in versions
     ]
     added.sort(key=lambda d: d.name)
-    return AllowlistExpansion(explicit, tuple(added), pin_versions)
+
+    specifiers: dict[str, list[SpecifierSet]] = {}
+    for root in roots:
+        specifiers.setdefault(canonicalize_name(root.name), []).append(root.specifier)
+    extra_versions = [
+        AddedDep(dep.name, (dep.version,), chains.get(parent, (parent,)) + (dep.name,))
+        for dep in result.deps
+        if dep.version and dep.name in explicit
+        # The same check as the release filter plugins
+        if not any(
+            s.contains(dep.version, prereleases=True) for s in specifiers[dep.name]
+        )
+        for parent in dep.required_by[:1]
+    ]
+    return AllowlistExpansion(
+        tuple(sorted(set(roots), key=str)),
+        tuple(added),
+        pin_versions,
+        tuple(extra_versions),
+    )
 
 
 # Resolutions already done in this process, by cache key. The project and
@@ -753,7 +820,7 @@ def build_expansion(
 _RESOLVED: dict[str, ResolutionResult] = {}
 # What each resolver_output_file holds: every allowlist resolved this run
 _OUTPUTS: dict[Path, dict[str, AllowlistExpansion]] = {}
-# Set while `mirror --dry-run` builds its filters: resolve in memory only
+# Set while a `--dry-run` command loads its filters: resolve in memory only
 _DRY_RUN = False
 
 
@@ -765,8 +832,8 @@ def clear_memo() -> None:
 @contextmanager
 def dry_run() -> Iterator[None]:
     """Resolve without writing the resolver cache or resolver_output_file,
-    for `mirror --dry-run`. A preview reads a fresh cache but leaves no files
-    behind."""
+    for `mirror --dry-run` and `verify --dry-run`. A preview reads a fresh
+    cache but leaves no files behind."""
     global _DRY_RUN
     previous, _DRY_RUN = _DRY_RUN, True
     try:
@@ -807,7 +874,9 @@ def expand_allowlist(
     if result is not None:
         logger.debug(f"Reusing this run's dependency resolution for {source}")
         expansion = build_expansion(roots, result, settings.pin_versions)
-        _record_output(settings, expansion, source)
+        # `verify` gets here for every package: say it's a dry run only once
+        if not _DRY_RUN:
+            _record_output(settings, expansion, source)
         return expansion
 
     # Fail fast on a missing or old uv even when the cache is fresh, so a
@@ -985,8 +1054,13 @@ def _log_expansion(
         f"Allowlisted explicitly in {source} ({len(explicit)}): "
         f"{', '.join(explicit)}"
     )
+    for dep in expansion.extra_versions:
+        logger.info(
+            f"Version {dep.versions[0]} of {dep.name!r} also allowlisted: "
+            f"required by {dep.chain_text}, but excluded by the explicit entries"
+        )
     for dep in expansion.added:
-        if dep.sdist_only:
+        if not dep.versions:
             logger.info(
                 f"Resolved dependency {dep.name!r} (version not resolved: no "
                 f"wheels) added to allowlist, its own dependencies not resolved"
@@ -996,6 +1070,11 @@ def _log_expansion(
         logger.info(
             f"Resolved dependency {dep.name!r} ({versions}) added to "
             f"allowlist: required by {dep.chain_text}"
+            + (
+                ". Not pinned: it has no wheels for some targets"
+                if settings.pin_versions and dep.sdist_only
+                else ""
+            )
         )
     total = len(explicit) + len(expansion.added)
     mode = (
@@ -1061,19 +1140,24 @@ def _write_output_file(path: Path, expansions: dict[str, AllowlistExpansion]) ->
         lines += [
             f"# Allowlist after recursive dependency resolution of {source}",
             "# Explicit:",
-            *sorted(expansion.explicit),
+            *(_redact(str(root)) for root in expansion.roots),
             "# Added via dependency resolution:",
         ]
-        for dep in expansion.added:
-            if dep.sdist_only:
+        for dep in (*expansion.extra_versions, *expansion.added):
+            if not dep.versions:
                 lines.append(f"{dep.name}  # no wheels: version and deps not resolved")
+            elif dep.sdist_only and expansion.pin_versions:
+                lines.append(
+                    f"{dep.name}  # no wheels for some targets, so not pinned. "
+                    f"Resolved to {', '.join(dep.versions)} via {dep.chain_text}"
+                )
             else:
                 lines += [
                     f"{dep.name}=={v}  # via {dep.chain_text}" for v in dep.versions
                 ]
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n".join(lines) + "\n")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         logger.info(f"Wrote the resolved allowlist to {path}")
     except OSError as e:
         logger.warning(f"Could not write resolver_output_file {path}: {e}")

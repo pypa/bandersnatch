@@ -2661,16 +2661,21 @@ if __name__ == "__main__":
     pytest.main(sys.argv)
 
 
-async def _sync_wanted(mirror: BandersnatchMirror, *wanted: str) -> list[str]:
+async def _sync_wanted(
+    mirror: BandersnatchMirror, *wanted: str, blocked: str = ""
+) -> list[str]:
     """Run an incremental sync with nothing changed upstream, and return the
     packages it synced."""
     plugin = mock.Mock(wanted_requirements=[Requirement(w) for w in wanted])
-    plugin.filter.return_value = True
+    plugin.filter.side_effect = lambda metadata: metadata["info"]["name"] != blocked
     mirror.filters = mock.Mock()
     mirror.filters.filter_project_plugins.return_value = [plugin]
     for kind in ("release", "metadata", "release_file"):
         getattr(mirror.filters, f"filter_{kind}_plugins").return_value = []
     mirror.master.changed_packages = mock.AsyncMock(return_value={})  # type: ignore
+    mirror.master.all_packages = mock.AsyncMock(  # type: ignore
+        return_value={"H11": 4, "idna": 3}
+    )
     synced = []
 
     async def process_package(package: Package) -> None:
@@ -2702,6 +2707,28 @@ async def test_incremental_sync_adds_new_wanted_packages(
     assert await _sync_wanted(mirror) == []
     assert not mirror.wanted_file.exists()
     assert await _sync_wanted(mirror, "h11") == ["h11"]
+
+
+@pytest.mark.asyncio
+async def test_wanted_packages_are_queued_at_their_serial(
+    mirror: BandersnatchMirror,
+) -> None:
+    """So that metadata older than that is retried as stale."""
+    mirror.synced_serial = 5
+    with mock.patch.object(mirror, "sync_packages", mock.AsyncMock()):
+        await _sync_wanted(mirror, "h11", "gone")
+    assert mirror.packages_to_sync == {"h11": 4, "gone": 0}
+    assert mirror.target_serial == 5
+
+
+@pytest.mark.asyncio
+async def test_unblocked_wanted_package_is_synced(mirror: BandersnatchMirror) -> None:
+    mirror.synced_serial = 5
+    assert await _sync_wanted(mirror, "h11", "idna", blocked="idna") == ["h11"]
+    assert await _sync_wanted(mirror, "h11", "idna", blocked="idna") == []
+    # The full index is only fetched when there is something new to sync
+    mirror.master.all_packages.assert_not_awaited()  # type: ignore
+    assert await _sync_wanted(mirror, "h11", "idna") == ["idna"]
 
 
 @pytest.mark.asyncio

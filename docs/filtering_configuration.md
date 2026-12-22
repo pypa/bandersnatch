@@ -271,11 +271,18 @@ How it behaves:
 - **No builds.** uv never builds a package to read its metadata. A package
   with no wheels for a python version is still allowlisted, but its
   dependencies there can't be resolved: bandersnatch logs a warning naming it,
-  so you can list them yourself.
+  so you can list them yourself. A dependency like that isn't pinned by
+  `resolver_pin_versions`, as the version needed there is unknown.
+- **uv settings.** uv ignores `uv.toml` files. Of the `UV_*` environment
+  variables, only those for connections, certificates, credentials and uv's
+  own cache (such as `UV_CACHE_DIR` and `UV_HTTP_TIMEOUT`) are passed on. Any
+  others, such as `UV_EXTRA_INDEX_URL`, could change the resolution.
 - **Conflicting entries.** The allowlist is resolved as a whole if possible.
   If entries conflict, each requirements file is resolved on its own, and so
   is each entry for a package listed more than once (such as `idna==3.9` and
-  `idna==3.10`). All the results are mirrored.
+  `idna==3.10`). All the results are mirrored. If one entry needs a version
+  that another entry's specifier excludes (`app` needs `shared==2`, and you
+  list `shared==1`), that version is mirrored too.
 - **Failures.** If the allowlist still can't be resolved (different packages in
   one list conflict, or a package doesn't exist), bandersnatch stops with uv's
   error rather than mirror an incomplete set.
@@ -296,8 +303,8 @@ How it behaves:
   - `sync <packages>` syncs only the packages you name: it does not add their
     dependencies to the list. The expanded release filter still applies, so
     sync the dependencies by name if you need them.
-  - `mirror --dry-run` resolves in memory only: it writes no resolver cache and
-    no `resolver_output_file`.
+  - `mirror --dry-run` and `verify --dry-run` resolve in memory only: they
+    write no resolver cache and no `resolver_output_file`.
 
 The INFO log always says which packages are allowlisted explicitly and which
 were added by resolution, with the chain that pulled each one in:

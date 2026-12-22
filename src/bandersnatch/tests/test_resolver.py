@@ -9,6 +9,8 @@ import logging
 import subprocess
 import sys
 import time
+import traceback
+from argparse import Namespace
 from collections.abc import Iterator, Sequence
 from configparser import ConfigParser
 from pathlib import Path
@@ -36,6 +38,7 @@ from bandersnatch.resolver import (
     parse_uv_output,
 )
 from bandersnatch.tests.mock_config import mock_config
+from bandersnatch.verify import load_package
 
 # uv 0.14.0: printf 'httpx==0.28.1\n' | uv pip compile - --universal ...
 UV_HTTPX_UNIVERSAL = """\
@@ -441,11 +444,11 @@ def test_uv_resolver_command_and_union(monkeypatch: pytest.MonkeyPatch) -> None:
     for flag in ("--universal", "--no-build", "--no-config", "--no-python-downloads"):
         assert flag in cmd
     assert cmd[cmd.index("--python-version") + 1] == "3.12"
-    assert cmd[cmd.index("--index-url") + 1] == "https://pypi.example.com/simple"
     assert cmd[cmd.index("--python") + 1] == sys.executable
     assert run.call_args_list[1].args[0][cmd.index("--python-version") + 1] == "3.13"
     kwargs = run.call_args.kwargs
     assert kwargs["input"] == "httpx==0.28.1\n"
+    assert kwargs["env"]["UV_INDEX_URL"] == "https://pypi.example.com/simple"
     # The [mirror] workers setting caps how many requests uv makes at once
     assert kwargs["env"]["UV_CONCURRENT_DOWNLOADS"] == "5"
 
@@ -561,10 +564,62 @@ def test_index_credentials_are_not_logged(
     config = resolve_config(tmp_path, f"resolver_index_url = {url}")
     with caplog.at_level(logging.DEBUG), pytest.raises(ResolverError) as e:
         expand_allowlist(config, [Requirement("httpx")], "x")
-    # uv itself still gets them
-    assert url in run.call_args.args[0]
+    # uv itself still gets them, but not on its command line
+    assert run.call_args.kwargs["env"]["UV_INDEX_URL"] == url
+    assert "s3cret" not in " ".join(run.call_args.args[0])
     assert "s3cret" not in caplog.text + str(e.value)
     assert "https://***@idx.example.com/simple" in caplog.text
+
+
+def test_index_credentials_not_in_timeout_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(cmd: list[str], **kwargs: Any) -> Any:
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    monkeypatch.setattr(resolver.subprocess, "run", run)
+    uv = UvResolver(Path("/fake/uv"), "https://user:s3cret@x/simple", timeout=1)
+    with pytest.raises(ResolverError) as e:
+        uv.resolve([Requirement("httpx")], ["3.12"], None)
+    text = "".join(traceback.format_exception(e.value))
+    assert "TimeoutExpired" in text
+    assert "s3cret" not in text
+
+
+def test_uv_environment_drops_resolution_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dropped = (
+        "UV_DEFAULT_INDEX",
+        "UV_INDEX",
+        "UV_EXTRA_INDEX_URL",
+        "UV_FIND_LINKS",
+        "UV_EXCLUDE_NEWER",
+        "UV_CONSTRAINT",
+        "UV_PRERELEASE",
+    )
+    for name in (*dropped, "UV_INDEX_URL", "UV_CACHE_DIR", "SSL_CERT_FILE"):
+        monkeypatch.setenv(name, "inherited")
+    env = UvResolver(Path("/fake/uv"), "https://x/simple")._environment()
+    assert not set(dropped) & set(env)
+    assert env["UV_INDEX_URL"] == "https://x/simple"
+    assert env["UV_CACHE_DIR"] == env["SSL_CERT_FILE"] == "inherited"
+
+
+def test_uv_output_is_decoded_as_utf8(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whatever the locale, and even with invalid bytes."""
+    real_run = subprocess.run
+    script = (
+        "import sys; sys.stderr.buffer.write('╰─▶'.encode() + b'\\xff'); sys.exit(1)"
+    )
+
+    def run(cmd: list[str], **kwargs: Any) -> Any:
+        return real_run([sys.executable, "-c", script], **kwargs)
+
+    monkeypatch.setattr(resolver.subprocess, "run", run)
+    uv = UvResolver(Path("/fake/uv"), "https://x/simple")
+    with pytest.raises(ResolverError, match="╰─▶\ufffd"):
+        uv.resolve([Requirement("httpx")], ["3.12"], None)
 
 
 # --- allowlists that conflict ---
@@ -622,6 +677,37 @@ def test_conflicting_files_resolve_per_file(tmp_path: Path) -> None:
     _, calls = _expand_conflicting(tmp_path, "a==1 b==1", "a==2 b==2")
     # Pins from different files are never mixed
     assert calls[1:] == [["a==1", "b==1"], ["a==2", "b==2"]]
+
+
+def test_files_needing_an_excluded_version(tmp_path: Path) -> None:
+    """app needs shared 2, while another file lists shared==1: mirror both,
+    but nothing else of shared."""
+
+    class AppResolver(FakeResolver):
+        def resolve(self, requirements: Any, *args: Any) -> ResolutionResult:
+            names = {r.name for r in requirements}
+            if names == {"app", "shared"}:
+                raise ResolverConflict("No solution found")
+            if names == {"app"}:
+                return ResolutionResult(
+                    [ResolvedDep("app", "1"), ResolvedDep("shared", "2", ("app",))]
+                )
+            return ResolutionResult([ResolvedDep("shared", "1")])
+
+    out = tmp_path / "resolved.txt"
+    groups = [[Requirement("app==1")], [Requirement("shared==1")]]
+    expansion = expand_allowlist(
+        resolve_config(tmp_path, f"resolver_output_file = {out}"),
+        [r for group in groups for r in group],
+        "x",
+        resolver=AppResolver(),
+        groups=groups,
+    )
+    assert expansion is not None
+    assert expansion.added == ()
+    # Pinned, even without resolver_pin_versions
+    assert [str(r) for r in expansion.requirements()] == ["shared==2"]
+    assert "shared==2  # via app -> shared" in out.read_text()
 
 
 def test_compatible_files_resolve_together(tmp_path: Path) -> None:
@@ -755,6 +841,36 @@ def test_build_expansion_chains_and_pins() -> None:
         "httpcore",
         "oldpkg",
     ]
+
+
+def test_dep_without_wheels_for_a_target_is_not_pinned() -> None:
+    """The version needed where it has no wheels is unknown."""
+    result = ResolutionResult(
+        deps=[
+            ResolvedDep("app", "1"),
+            ResolvedDep("dep", "2", ("app",)),
+            ResolvedDep("other", "3", ("app",)),
+        ],
+        sdist_only=["dep"],
+    )
+    expansion = build_expansion([Requirement("app")], result, pin_versions=True)
+    assert [str(r) for r in expansion.requirements()] == ["dep", "other==3"]
+    dep = expansion.added[0]
+    assert (dep.versions, dep.sdist_only) == (("2",), True)
+
+
+def test_partly_resolved_dep_in_output(
+    tmp_path: Path, fake_uv: FakeResolver, caplog: pytest.LogCaptureFixture
+) -> None:
+    out = tmp_path / "resolved.txt"
+    fake_uv.sdist_only = ["h11"]
+    config = resolve_config(
+        tmp_path, f"resolver_output_file = {out}\nresolver_pin_versions = true"
+    )
+    with caplog.at_level(logging.INFO):
+        expand_allowlist(config, [Requirement("httpx")], "x")
+    assert "h11  # no wheels for some targets, so not pinned" in out.read_text()
+    assert "Not pinned: it has no wheels for some targets" in caplog.text
 
 
 def test_expand_allowlist_off_returns_none(fake_uv: FakeResolver) -> None:
@@ -996,9 +1112,12 @@ def test_expand_allowlist_output_file(tmp_path: Path, fake_uv: FakeResolver) -> 
     out = tmp_path / "resolved.txt"
     fake_uv.sdist_only = ["oldpkg"]
     config = resolve_config(tmp_path, f"resolver_output_file = {out}")
-    expand_allowlist(config, [Requirement("httpx")], "[allowlist] packages")
+    roots = [Requirement('httpx[http2]==0.28.1 ; python_version > "3"')]
+    expand_allowlist(config, roots, "[allowlist] packages")
     expand_allowlist(config, [Requirement("pyaib")], "[allowlist] requirements")
     text = out.read_text()
+    # Explicit entries are written in full, so a changed pin shows in a diff
+    assert f"# Explicit:\n{roots[0]}\n#" in text
     # Both allowlists are in the file: the second doesn't overwrite the first
     assert "resolution of [allowlist] packages" in text
     assert "resolution of [allowlist] requirements" in text
@@ -1125,3 +1244,32 @@ resolve_dependencies = true
     assert [c[0] for c in fake.calls][1:] == [["idna==3.9"], ["idna==3.10"]]
     for version, kept in (("3.9", True), ("3.10", True), ("3.8", False)):
         assert release.filter({"info": {"name": "idna"}, "version": version}) is kept
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dry_run", [True, False])
+async def test_verify_dry_run_writes_nothing(
+    tmp_path: Path,
+    fake_uv: FakeResolver,
+    caplog: pytest.LogCaptureFixture,
+    dry_run: bool,
+) -> None:
+    out = tmp_path / "resolved.txt"
+    resolve_config(tmp_path, f"resolver_output_file = {out}")
+    json_dir = tmp_path / "web" / "json"
+    json_dir.mkdir(parents=True)
+    for name in ("h11", "idna"):
+        metadata = {"info": {"name": name}, "last_serial": 1, "releases": {}}
+        (json_dir / name).write_text(json.dumps(metadata))
+    storage = MagicMock()
+    storage.exists.side_effect = Path.exists
+    storage.open_file.side_effect = lambda path, text: path.open()
+    args = Namespace(json_update=False, dry_run=dry_run, delete=False)
+    with caplog.at_level(logging.INFO):
+        for name in ("h11", "idna"):
+            assert await load_package(MagicMock(), storage, name, tmp_path, args)
+    assert len(fake_uv.calls) == 1
+    assert out.exists() is not dry_run
+    assert (tmp_path / resolver.CACHE_FILENAME).exists() is not dry_run
+    # Said once, not once per package
+    assert caplog.text.count("not writing resolver_output_file") == int(dry_run)

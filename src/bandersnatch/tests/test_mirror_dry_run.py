@@ -313,6 +313,9 @@ def test_preview_resolves_dependencies_without_writing(
     )
     monkeypatch.setattr(Master, "changed_packages", AsyncMock(return_value={"foo": 9}))
     monkeypatch.setattr(
+        Master, "all_packages", AsyncMock(return_value={"foo": 9, "bar": 3})
+    )
+    monkeypatch.setattr(
         Master, "get_package_metadata", AsyncMock(return_value=package_json)
     )
     monkeypatch.setattr(

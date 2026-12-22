@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from humanfriendly import format_size
 
+from . import resolver
 from .errors import PackageNotFound
 from .filter import LoadedFilters
 from .master import Master
@@ -342,8 +343,10 @@ async def load_package(
 
     # apply releases filter plugins like class Package
     loaded_filters = LoadedFilters()
-    pkg.filter_all_releases_files(loaded_filters.filter_release_file_plugins())
-    pkg.filter_all_releases(loaded_filters.filter_release_plugins())
+    # The filters load, and the allowlist resolves its dependencies, on first use
+    with resolver.dry_run() if args.dry_run else nullcontext():
+        pkg.filter_all_releases_files(loaded_filters.filter_release_file_plugins())
+        pkg.filter_all_releases(loaded_filters.filter_release_plugins())
 
     return pkg
 
