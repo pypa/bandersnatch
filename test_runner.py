@@ -13,7 +13,7 @@ from configparser import ConfigParser
 from os import environ
 from pathlib import Path
 from shutil import rmtree, which
-from subprocess import run
+from subprocess import PIPE, STDOUT, run
 from sys import exit
 from tempfile import gettempdir
 
@@ -43,6 +43,19 @@ A_BLACK_WHL = (
     / "black-25.1.0-cp313-cp313-macosx_10_13_x86_64.whl"
 )
 A_BLACK_WHL_METADATA = A_BLACK_WHL.parent / f"{A_BLACK_WHL.name}.metadata"
+
+# Recursive allowlist dependency resolution (#2441) is a first class, tested
+# feature: ci.conf doesn't list httpx's dependencies, and CI checks that uv found
+# them on real PyPI and that they were mirrored too. This shares one run with the
+# other checks to save GitHub Actions resources.
+RESOLVER_EXPLICIT = {"httpx": "0.28.1"}
+# httpx's dependency tree. Its versions float, but resolver_pin_versions
+# keeps each one to the versions resolved for python 3.12 - 3.14.
+RESOLVER_DEPS = ("anyio", "certifi", "h11", "httpcore", "idna")
+# Added to the allowlist of the existing mirror, with a dependency of its own
+RESOLVER_NEW, RESOLVER_NEW_DEP = "outcome==1.3.0.post0", "attrs"
+RESOLVER_OUTPUT = MIRROR_ROOT / "resolved-allowlist.txt"
+RESOLVER_CACHE = MIRROR_ROOT / "allowlist-resolved.json"
 
 
 def check_ci(suppress_errors: bool = False) -> int:
@@ -153,10 +166,9 @@ def do_ci(conf: Path, suppress_errors: bool = False) -> int:
         print(f"CI config {conf} does not exist for bandersnatch run")
         return 2
 
-    print("Starting CI bandersnatch mirror ...")
-    cmds = (str(BANDERSNATCH_EXE), "--config", str(conf), "--debug", "mirror")
-    print(f"bandersnatch cmd: {' '.join(cmds)}")
-    run(cmds, check=not suppress_errors)
+    returncode = check_resolver_ci(conf, suppress_errors)
+    if returncode:
+        return returncode
 
     print(f"Checking if {A_BLACK_WHL} exists")
     if not A_BLACK_WHL.exists():
@@ -179,10 +191,118 @@ def do_ci(conf: Path, suppress_errors: bool = False) -> int:
         "delete",
         "black",
     )
-    print(f"bandersnatch delete cmd: {' '.join(cmds)}")
+    print(f"bandersnatch delete cmd: {' '.join(del_cmds)}")
     run(del_cmds, check=not suppress_errors)
 
     return check_ci(suppress_errors)
+
+
+def _simple_json(name: str) -> Path:
+    return MIRROR_BASE / "simple" / name[0] / name / "index.v1_json"
+
+
+def _run_logged(cmds: tuple[str, ...], suppress_errors: bool) -> tuple[int, str]:
+    """Run bandersnatch, echo its output for the CI log and return it."""
+    print(f"bandersnatch cmd: {' '.join(cmds)}")
+    proc = run(cmds, stdout=PIPE, stderr=STDOUT, text=True)
+    print(proc.stdout)
+    if proc.returncode and not suppress_errors:
+        print(f"{EOP} bandersnatch exited {proc.returncode}")
+    return proc.returncode, proc.stdout
+
+
+def check_resolver_ci(conf: Path, suppress_errors: bool = False) -> int:  # noqa: C901
+    """Mirror the allowlist and check that its dependencies came with it."""
+    print("Starting CI bandersnatch mirror ...")
+    cmds = (str(BANDERSNATCH_EXE), "--config", str(conf), "--debug", "mirror")
+    returncode, output = _run_logged(cmds, suppress_errors)
+    if suppress_errors:
+        return 0
+    if returncode:
+        return 81
+
+    for name, version in RESOLVER_EXPLICIT.items():
+        index = _simple_json(name)
+        if not index.exists():
+            print(f"{EOP} Explicit allowlist package {name} not mirrored @ {index}")
+            return 82
+        with index.open() as fp:
+            versions = json.load(fp)["versions"]
+        if versions != [version]:
+            print(f"{EOP} {name}: mirrored {versions}, expected only {version}")
+            return 83
+
+    for name in RESOLVER_DEPS:
+        index = _simple_json(name)
+        if not index.exists():
+            print(f"{EOP} Resolved dependency {name} not mirrored @ {index}")
+            return 84
+        with index.open() as fp:
+            simple = json.load(fp)
+        # Pinned: at most one version per resolved python version
+        if not 1 <= len(simple["versions"]) <= 3 or not simple["files"]:
+            print(
+                f"{EOP} {name}: expected 1-3 pinned versions with files, got "
+                f"{simple['versions']}"
+            )
+            return 85
+        # INFO logging must say which packages came from resolution, and why
+        if f"Resolved dependency '{name}'" not in output:
+            print(f"{EOP} No INFO log line for resolved dependency {name}")
+            return 86
+
+    for expected in (
+        "Allowlisted explicitly in [allowlist] packages (4): acmplus, black, httpx, pyaib",
+        "'pyaib' has no usable wheels",
+        "required by httpx -> httpcore -> h11",
+    ):
+        if expected not in output:
+            print(f"{EOP} Expected {expected!r} in the bandersnatch log")
+            return 87
+
+    if not RESOLVER_OUTPUT.exists() or "h11==" not in RESOLVER_OUTPUT.read_text():
+        print(f"{EOP} resolver_output_file {RESOLVER_OUTPUT} missing or incomplete")
+        return 88
+
+    if not RESOLVER_CACHE.exists():
+        print(f"{EOP} No resolver cache written @ {RESOLVER_CACHE}")
+        return 89
+
+    # A second run within resolver_cache_ttl must reuse the cached resolution
+    # rather than fetch dependency metadata again
+    cache_mtime = RESOLVER_CACHE.stat().st_mtime_ns
+    print("Running bandersnatch mirror again to check the resolver cache ...")
+    returncode, output = _run_logged(cmds, suppress_errors)
+    if returncode:
+        return 90
+    if (
+        RESOLVER_CACHE.stat().st_mtime_ns != cache_mtime
+        or "Using cached dependency resolution" not in output
+    ):
+        print(f"{EOP} Second run did not use the resolver cache {RESOLVER_CACHE}")
+        return 91
+
+    # Newly allowlisted packages and their dependencies must reach a mirror
+    # that is already synced, though they didn't change upstream since
+    cp = ConfigParser()
+    cp.read(str(conf))
+    cp["allowlist"]["packages"] += f"\n{RESOLVER_NEW}"
+    with conf.open("w") as fp:
+        cp.write(fp)
+    print(f"Running bandersnatch mirror again with {RESOLVER_NEW} added ...")
+    returncode, output = _run_logged(cmds, suppress_errors)
+    if returncode:
+        return 92
+    for name in (RESOLVER_NEW.partition("==")[0], RESOLVER_NEW_DEP):
+        if not _simple_json(name).exists():
+            print(f"{EOP} {name} was not added to the existing mirror")
+            return 93
+    if "Syncing based on changelog." not in output:
+        print(f"{EOP} Expected an incremental sync")
+        return 94
+
+    print("Recursive dependency resolution checks passed")
+    return 0
 
 
 def platform_config(ci_config: Path) -> Path:
@@ -192,6 +312,7 @@ def platform_config(ci_config: Path) -> Path:
     cp.read(str(ci_config))
     print(f"Setting CI directory={MIRROR_ROOT} in {platform_ci_conf}")
     cp["mirror"]["directory"] = str(MIRROR_ROOT)
+    cp["allowlist"]["resolver_output_file"] = str(RESOLVER_OUTPUT)
 
     with platform_ci_conf.open("w") as pccfp:
         cp.write(pccfp)

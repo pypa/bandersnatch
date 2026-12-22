@@ -15,6 +15,11 @@ Tests, lint, and CI are driven through `tox` and the `test_runner.py` wrapper (t
 - Run a single test: `pytest src/bandersnatch/tests/test_mirror.py::test_name`
 - Run S3-marked tests only: `pytest -m s3` (uses `moto` in-memory mock — no real bucket needed).
 - CI entrypoint (selects tox vs integration test by `TOXENV`): `python test_runner.py`. With `TOXENV=INTEGRATION` it installs the package and hits real PyPI, pulling an allowlist and asserting expected files exist.
+  - **Keep the docs example in step with it.** "Example: our own CI" in
+    `docs/filtering_configuration.md` walks through this test. It includes
+    `src/bandersnatch/tests/ci.conf` directly, but the steps around it are written by hand. When
+    you change `ci.conf` or the integration flow in `test_runner.py`, update those steps in the
+    same PR, and check that the include's `[plugins]` and `; vim:` markers still exist.
 - Build docs: `tox -e doc_build` (sphinx; warnings are errors via `-W`).
 - Lint/format is via pre-commit (`pre-commit run --all-files`): black (`--preview`, py312 target), isort (black profile), flake8 + bugbear, mypy, pyupgrade (py312-plus), mdformat. Run before committing — CI does not autofix.
 
@@ -165,4 +170,4 @@ Never put them in a committed `.claude/settings.json` — this is a public repo.
 
 - Version lives in **two** places that must be kept in sync: `setup.cfg` (`version =`) and `src/bandersnatch/__init__.py` (`__version_info__`). User-facing changes get a `CHANGES.md` entry.
 - Min supported Python is 3.12; CI matrix runs 3.12–3.15. New syntax for >=3.12 is acceptable.
-- Optional features are extras: `s3` (s3path), `uvloop`, `safety_db`. uvloop is auto-installed/used when present (`main.py` tries to import it).
+- Optional features are extras: `s3` (s3path), `uvloop`, `safety_db`, `resolver` (uv, for `[allowlist] resolve_dependencies`). uvloop is auto-installed/used when present (`main.py` tries to import it).

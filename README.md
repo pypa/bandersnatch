@@ -73,7 +73,9 @@ bandersnatch/bin/bandersnatch --help
 - Reduce mirror size with a `blocklist` or `allowlist`. You can
   [generate an allowlist of popular projects](https://bandersnatch.readthedocs.io/en/latest/filtering_configuration.html#mirroring-a-subset-of-pypi)
   or [analyze PyPI downloads](https://packaging.python.org/guides/analyzing-pypi-package-downloads/)
-  to choose your own list. Use platform filters to skip Windows and macOS binaries.
+  to choose your own list. The allowlist plugins can also
+  [recursively resolve and mirror the dependencies](https://bandersnatch.readthedocs.io/en/latest/filtering_configuration.html#recursive-dependency-resolution)
+  of the packages you list (off by default). Use platform filters to skip Windows and macOS binaries.
 - Run `bandersnatch mirror` again. It will populate your mirror with the
   current status of the selected PyPI packages.
   For the total size of packages on PyPI, see <https://pypi.org/stats/>.
