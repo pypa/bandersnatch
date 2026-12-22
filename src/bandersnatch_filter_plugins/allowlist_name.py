@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -145,6 +146,32 @@ def get_requirement_files(allowlist: "SectionProxy") -> Iterator[Path]:
             yield requirements_path / requirement
 
 
+# pip-compile --generate-hashes pins a requirement with its hashes on the same
+# line, or on continuation lines when there is more than one:
+#     foo==1.2.0 \
+#         --hash=sha256:... \
+#         --hash=sha256:...
+# Neither the option nor a continuation is part of the requirement itself, so
+# both are removed before the line is parsed.
+HASH_OPTION_REGEX = re.compile(r"(?:^|\s)--hash[= ]\S+")
+LINE_CONTINUATION_REGEX = re.compile(r"\\\s*$")
+
+
+def _join_continuations(package_lines: list[str]) -> list[str]:
+    """Join a requirement's continuation lines back into a single line"""
+    joined_lines: list[str] = []
+    pending = ""
+    for package_line in package_lines:
+        if LINE_CONTINUATION_REGEX.search(package_line):
+            pending += LINE_CONTINUATION_REGEX.sub(" ", package_line)
+            continue
+        joined_lines.append(pending + package_line)
+        pending = ""
+    if pending:
+        joined_lines.append(pending)
+    return joined_lines
+
+
 def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
     """Parse a requirement line
 
@@ -152,12 +179,15 @@ def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
     and inline comments
     """
     filtered_requirements: set[Requirement] = set()
-    for package_line in package_lines:
+    for package_line in _join_continuations(package_lines):
         package_line = package_line.strip()
         if not package_line or package_line.startswith(("#", "-")):
             continue
         package_line, *_ = package_line.split("#", maxsplit=1)
-        requirement = Requirement(package_line.strip())
+        package_line = HASH_OPTION_REGEX.sub("", package_line).strip()
+        if not package_line:
+            continue
+        requirement = Requirement(package_line)
         requirement.name = canonicalize_name(requirement.name)
         filtered_requirements.add(requirement)
     return filtered_requirements
