@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- Strip `--hash` options from a requirement and join its continuation lines before parsing an allowlist requirements file, so a `pip-compile --generate-hashes` file no longer raises `InvalidRequirement` at startup. `PR #2460`
+
 # 8.4.0
 
 ## New Features
