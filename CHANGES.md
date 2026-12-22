@@ -1,5 +1,7 @@
 # Unreleased
 
+# 8.4.0
+
 ## New Features
 
 - Optionally mirror the transitive dependencies of allowlisted packages: set `resolve_dependencies = true` in `[allowlist]`. bandersnatch resolves them with uv (`pip install "bandersnatch[resolver]"`, included in the Docker image), caches the result for a day by default, and logs which packages were added by resolution and what required them. Tested in CI against PyPI on Linux, macOS and Windows. `PR #2453`
