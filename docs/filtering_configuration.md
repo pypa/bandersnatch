@@ -312,6 +312,36 @@ INFO: Added via dependency resolution: anyio, certifi, h11, httpcore, idna, typi
 Run with `--debug` to see the uv command lines, uv's raw output, cache hits and
 misses, and how long resolution took.
 
+### Example: our own CI
+
+bandersnatch's integration test runs this feature against PyPI on Linux, macOS
+and Windows. This is the filter part of its config,
+[`ci.conf`](https://github.com/pypa/bandersnatch/blob/main/src/bandersnatch/tests/ci.conf):
+
+```{literalinclude} ../src/bandersnatch/tests/ci.conf
+---
+language: ini
+start-at: "[plugins]"
+end-before: "; vim:"
+---
+```
+
+[`test_runner.py`](https://github.com/pypa/bandersnatch/blob/main/test_runner.py)
+then goes through what a real mirror does:
+
+1. **First `bandersnatch mirror`.** uv resolves the four listed packages for
+   each python version. `httpx` brings in `anyio`, `certifi`, `h11`, `httpcore`
+   and `idna`, which aren't listed. `pyaib` has no wheels, so it is mirrored
+   with a warning that its dependencies weren't resolved. Everything is
+   mirrored, with only the resolved versions of each dependency.
+1. **Second `bandersnatch mirror`.** The allowlist didn't change, so the cached
+   resolution is used.
+1. **`outcome` is added to the allowlist, then a third `bandersnatch mirror`.**
+   The change triggers a new resolution. `outcome` and its dependency `attrs`
+   are added to the existing mirror, without a full sync.
+1. **`bandersnatch delete black`.** `black` is removed from the mirror. The
+   packages it brought in stay.
+
 ### Project Regex Matching
 
 Filter projects to be synced based on regex matches against their raw metadata entries straight from parsed downloaded json.
