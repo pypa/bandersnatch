@@ -1,14 +1,21 @@
 import logging
 from collections.abc import Iterable, Iterator
 from itertools import takewhile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from configparser import ConfigParser, SectionProxy
 
-from packaging.requirements import Requirement
-from packaging.utils import canonicalize_name
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import (
+    InvalidSdistFilename,
+    InvalidWheelFilename,
+    canonicalize_name,
+    parse_sdist_filename,
+    parse_wheel_filename,
+)
 from packaging.version import InvalidVersion, Version
 
 from bandersnatch.filter import FilterProjectPlugin, FilterReleasePlugin
@@ -161,6 +168,26 @@ def _logical_lines(lines: Iterable[str]) -> Iterator[str]:
     yield pending
 
 
+def _requirement_from_url(package_line: str) -> Requirement | None:
+    """Derive the project name from a bare URL or local path.
+
+    pip accepts artifact URLs and local paths in requirements files and derives
+    the project name from the filename, so do the same for allowlists. Returns
+    None when the filename is not a recognised sdist or wheel.
+    """
+    parsed = urlsplit(package_line)
+    path = parsed.path if parsed.scheme or parsed.netloc else package_line
+    filename = PurePosixPath(path.replace("\\", "/")).name
+    try:
+        name, _ = parse_sdist_filename(filename)
+    except InvalidSdistFilename:
+        try:
+            name, _, _, _ = parse_wheel_filename(filename)
+        except InvalidWheelFilename:
+            return None
+    return Requirement(name)
+
+
 def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
     """Parse requirements file lines
 
@@ -175,7 +202,13 @@ def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
         package_line = " ".join(words)
         if not package_line:
             continue
-        requirement = Requirement(package_line)
+        try:
+            requirement = Requirement(package_line)
+        except InvalidRequirement:
+            requirement = _requirement_from_url(package_line)
+            if requirement is None:
+                logger.warning("Skipping invalid requirement line: %s", package_line)
+                continue
         requirement.name = canonicalize_name(requirement.name)
         filtered_requirements.add(requirement)
     return filtered_requirements
