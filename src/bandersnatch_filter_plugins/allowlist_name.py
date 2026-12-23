@@ -1,6 +1,6 @@
 import logging
-import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -146,45 +146,33 @@ def get_requirement_files(allowlist: "SectionProxy") -> Iterator[Path]:
             yield requirements_path / requirement
 
 
-# pip-compile --generate-hashes pins a requirement with its hashes on the same
-# line, or on continuation lines when there is more than one:
-#     foo==1.2.0 \
-#         --hash=sha256:... \
-#         --hash=sha256:...
-# Neither the option nor a continuation is part of the requirement itself, so
-# both are removed before the line is parsed.
-HASH_OPTION_REGEX = re.compile(r"(?:^|\s)--hash[= ]\S+")
-LINE_CONTINUATION_REGEX = re.compile(r"\\\s*$")
-
-
-def _join_continuations(package_lines: list[str]) -> list[str]:
-    """Join a requirement's continuation lines back into a single line"""
-    joined_lines: list[str] = []
+def _logical_lines(lines: Iterable[str]) -> Iterator[str]:
+    """Join lines continued with a trailing backslash"""
     pending = ""
-    for package_line in package_lines:
-        if LINE_CONTINUATION_REGEX.search(package_line):
-            pending += LINE_CONTINUATION_REGEX.sub(" ", package_line)
+    for line in lines:
+        line = line.strip()
+        if line.startswith("#"):
+            line = ""  # a comment ends a continuation, as in pip
+        if line.endswith("\\"):
+            pending += line.rstrip("\\") + " "
             continue
-        joined_lines.append(pending + package_line)
+        yield pending + line
         pending = ""
-    if pending:
-        joined_lines.append(pending)
-    return joined_lines
+    yield pending
 
 
 def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
-    """Parse a requirement line
+    """Parse requirements file lines
 
-    ignores commented line
-    and inline comments
+    Ignores comments, pip option lines and the options after a requirement,
+    such as the --hash options pip-compile --generate-hashes writes
     """
     filtered_requirements: set[Requirement] = set()
-    for package_line in _join_continuations(package_lines):
-        package_line = package_line.strip()
-        if not package_line or package_line.startswith(("#", "-")):
-            continue
-        package_line, *_ = package_line.split("#", maxsplit=1)
-        package_line = HASH_OPTION_REGEX.sub("", package_line).strip()
+    for line in _logical_lines(package_lines):
+        line, *_ = line.split("#", maxsplit=1)
+        # As pip does, everything from the first option on isn't the requirement
+        words = takewhile(lambda word: not word.startswith("-"), line.split())
+        package_line = " ".join(words)
         if not package_line:
             continue
         requirement = Requirement(package_line)

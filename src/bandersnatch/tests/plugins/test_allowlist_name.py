@@ -579,6 +579,20 @@ def test__allowlist_requirements__parses_hash_pinned_lines() -> None:
     assert {r.name for r in requirements} == {"foo", "bar"}
 
 
+def test__allowlist_requirements__comment_ending_in_backslash() -> None:
+    requirements = _parse_package_lines(["# C:\\mirror\\", "foo==1.2.0", "bar==2"])
+
+    assert {r.name for r in requirements} == {"foo", "bar"}
+
+
+def test__allowlist_requirements__ignores_other_pip_options() -> None:
+    requirements = _parse_package_lines(
+        ['foo==1.2.0 ; python_version > "3.8" --config-settings "a=b"']
+    )
+
+    assert {str(r) for r in requirements} == {'foo==1.2.0; python_version > "3.8"'}
+
+
 def test__allowlist_requirements__filter__matches__release_with_hash_pins(
     tmp_path: Path,
 ) -> None:
