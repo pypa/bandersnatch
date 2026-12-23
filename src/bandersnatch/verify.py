@@ -296,6 +296,16 @@ async def delete_unowned_files(
     return 0
 
 
+def _passes_project_filters(
+    project_name: str, project_filters: Sequence[object]
+) -> bool:
+    return all(
+        plugin.filter({"info": {"name": project_name}})  # type: ignore[attr-defined]
+        for plugin in project_filters
+        if plugin
+    )
+
+
 async def load_package(
     master: Master,
     storage_backend: Storage,
@@ -313,16 +323,33 @@ async def load_package(
     with resolver.dry_run() if args.dry_run else nullcontext():
         project_filters = loaded_filters.filter_project_plugins()
 
-    if not all(
-        plugin.filter({"info": {"name": json_file}})
-        for plugin in project_filters
-        if plugin
-    ):
-        logger.debug(f"Skipping {json_file}: excluded by project filter plugin")
-        return None
-
     json_base = mirror_base_path / "web" / "json"
     json_full_path = json_base / json_file
+
+    # Filter using metadata info.name (matching mirror) rather than the
+    # normalized JSON filename. Read the saved JSON first so already-excluded
+    # projects skip --json-update as well.
+    saved_metadata: dict | None = None
+    if project_filters and storage_backend.exists(json_full_path):
+        try:
+            with storage_backend.open_file(json_full_path, text=True) as jfp:
+                loaded = json.load(jfp)
+        except json.decoder.JSONDecodeError:
+            loaded = None
+        if isinstance(loaded, dict):
+            saved_metadata = loaded
+            saved_info = saved_metadata.get("info")
+            saved_name = (
+                saved_info.get("name") if isinstance(saved_info, dict) else None
+            )
+            if isinstance(saved_name, str) and not _passes_project_filters(
+                saved_name, project_filters
+            ):
+                logger.debug(
+                    f"Skipping {json_file} ({saved_name}): "
+                    "excluded by project filter plugin"
+                )
+                return None
 
     logger.info(f"Parsing {json_file}")
 
@@ -332,21 +359,29 @@ async def load_package(
                 await get_latest_json(
                     master, json_full_path, storage_backend, executor, args.delete
                 )
+                saved_metadata = None
             except Exception as e:
                 on_error(stop_on_error, e, package=json_file)
         else:
             logger.info(f"[DRY RUN] Would of grabbed latest json for {json_file}")
 
-    if not storage_backend.exists(json_full_path):
-        logger.debug(f"Not trying to sync package as {json_full_path} does not exist")
-        return None
+    if saved_metadata is not None:
+        metadata = saved_metadata
+    else:
+        if not storage_backend.exists(json_full_path):
+            logger.debug(
+                f"Not trying to sync package as {json_full_path} does not exist"
+            )
+            return None
 
-    try:
-        with storage_backend.open_file(json_full_path, text=True) as jfp:
-            metadata = json.load(jfp)
-    except json.decoder.JSONDecodeError as jde:
-        logger.error(f"Failed to load {json_full_path} metadata: {jde} - skipping ...")
-        return None
+        try:
+            with storage_backend.open_file(json_full_path, text=True) as jfp:
+                metadata = json.load(jfp)
+        except json.decoder.JSONDecodeError as jde:
+            logger.error(
+                f"Failed to load {json_full_path} metadata: {jde} - skipping ..."
+            )
+            return None
 
     try:
         pkg = Package.from_metadata(metadata)
@@ -356,10 +391,8 @@ async def load_package(
         )
         return None
 
-    if pkg.info["name"] != json_file and not all(
-        plugin.filter({"info": {"name": pkg.info["name"]}})
-        for plugin in project_filters
-        if plugin
+    if project_filters and not _passes_project_filters(
+        pkg.info["name"], project_filters
     ):
         logger.debug(
             f"Skipping {json_file} ({pkg.info['name']}): "

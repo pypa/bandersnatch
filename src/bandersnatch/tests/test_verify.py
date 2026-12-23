@@ -765,10 +765,12 @@ def test_iter_package_files(tmp_path: Path) -> None:
     assert found == {f1, f2}
 
 
-def _pkg_json(filename: str, url: str, sha256: str, size: int | None) -> str:
+def _pkg_json(
+    filename: str, url: str, sha256: str, size: int | None, name: str = "mypackage"
+) -> str:
     """Minimal PyPI-style JSON for a single-file package."""
     return json.dumps({
-        "info": {"name": "mypackage"},
+        "info": {"name": name},
         "releases": {
             "1.0": [{
                 "filename": filename,
@@ -1862,10 +1864,22 @@ async def test_metadata_verify_delete_removes_filtered_project_files(
     jsonpath = tmp_path / "web" / "json"
     jsonpath.mkdir(parents=True)
     (jsonpath / "blocked-pkg").write_text(
-        _pkg_json("blocked_pkg-1.0-py3-none-any.whl", blocked_url, sha256, len(content))
+        _pkg_json(
+            "blocked_pkg-1.0-py3-none-any.whl",
+            blocked_url,
+            sha256,
+            len(content),
+            name="blocked-pkg",
+        )
     )
     (jsonpath / "kept-pkg").write_text(
-        _pkg_json("kept_pkg-1.0-py3-none-any.whl", kept_url, sha256, len(content))
+        _pkg_json(
+            "kept_pkg-1.0-py3-none-any.whl",
+            kept_url,
+            sha256,
+            len(content),
+            name="kept-pkg",
+        )
     )
 
     cfg = _verify_mirror_config(tmp_path)
@@ -1889,6 +1903,81 @@ packages =
         assert await metadata_verify(cfg, DeleteArgs()) == 0  # type: ignore[arg-type]
         assert not blocked_artifact.exists()
         assert kept_artifact.exists()
+    finally:
+        mock_config("")
+
+
+@pytest.mark.asyncio
+async def test_verify_filters_by_metadata_info_name_not_normalized_filename(
+    tmp_path: Path,
+) -> None:
+    """Project filters match metadata info.name (like mirror), not the normalized
+    JSON filename, so verify --delete never deletes files that mirror keeps."""
+    import hashlib
+
+    content = b"wheel content"
+    sha256 = hashlib.sha256(content).hexdigest()
+    underscore_url = (
+        "https://files.pythonhosted.org/packages/aa/bb/foo_nightly-1.0-py3-none-any.whl"
+    )
+    hyphen_url = (
+        "https://files.pythonhosted.org/packages/cc/dd/bar_nightly-1.0-py3-none-any.whl"
+    )
+
+    underscore_artifact = tmp_path / "web" / convert_url_to_path(underscore_url)
+    underscore_artifact.parent.mkdir(parents=True)
+    underscore_artifact.write_bytes(content)
+
+    hyphen_artifact = tmp_path / "web" / convert_url_to_path(hyphen_url)
+    hyphen_artifact.parent.mkdir(parents=True)
+    hyphen_artifact.write_bytes(content)
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    # Normalized filename is "foo-nightly", but PyPI metadata info.name is "foo_nightly"
+    (jsonpath / "foo-nightly").write_text(
+        _pkg_json(
+            "foo_nightly-1.0-py3-none-any.whl",
+            underscore_url,
+            sha256,
+            len(content),
+            name="foo_nightly",
+        )
+    )
+    # Both normalized filename and metadata info.name are "bar-nightly"
+    (jsonpath / "bar-nightly").write_text(
+        _pkg_json(
+            "bar_nightly-1.0-py3-none-any.whl",
+            hyphen_url,
+            sha256,
+            len(content),
+            name="bar-nightly",
+        )
+    )
+
+    cfg = _verify_mirror_config(tmp_path)
+
+    class DeleteArgs:
+        dry_run = False
+        delete = True
+        json_update = False
+        workers = 1
+
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    regex_project
+
+[filter_regex]
+packages =
+    .+-nightly$
+""")
+        assert await metadata_verify(cfg, DeleteArgs()) == 0  # type: ignore[arg-type]
+        # mirror keeps foo_nightly because ".+-nightly$" does not match "foo_nightly"
+        assert underscore_artifact.exists()
+        # bar-nightly matches ".+-nightly$" and is excluded/removed
+        assert not hyphen_artifact.exists()
     finally:
         mock_config("")
 
