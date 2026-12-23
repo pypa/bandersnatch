@@ -1382,6 +1382,30 @@ async def test_keep_index_versions_stores_different_prior_versions(
 
 
 @pytest.mark.asyncio
+async def test_keep_index_versions_orders_serials_numerically(
+    mirror: BandersnatchMirror,
+) -> None:
+    simple_path = Path("web/simple/foo/")
+    versions_path = simple_path / "versions"
+    versions_path.mkdir(parents=True)
+    (versions_path / "index_9_2018-10-26T000000Z.html").touch()
+    (versions_path / "index_10_2018-10-27T000000Z.html").touch()
+
+    mirror.keep_index_versions = 2
+    with freeze_time("2018-10-28"):
+        mirror.packages_to_sync = {"foo": 1}
+        await mirror.sync_packages()
+
+    html_files = sorted(
+        f.name
+        for f in versions_path.iterdir()
+        if f.name.endswith(".html") and not f.name.endswith(".v1_html")
+    )
+    assert "index_9_2018-10-26T000000Z.html" not in html_files
+    assert "index_10_2018-10-27T000000Z.html" in html_files
+
+
+@pytest.mark.asyncio
 async def test_keep_index_versions_removes_old_versions(
     mirror: BandersnatchMirror,
 ) -> None:
