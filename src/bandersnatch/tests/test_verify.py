@@ -21,8 +21,10 @@ from aiohttp.client_exceptions import ServerTimeoutError
 
 import bandersnatch
 from bandersnatch.errors import PackageNotFound
+from bandersnatch.filter import LoadedFilters
 from bandersnatch.master import Master
 from bandersnatch.storage import PATH_TYPES, FileSpec
+from bandersnatch.tests.mock_config import mock_config
 from bandersnatch.utils import convert_url_to_path, find
 from bandersnatch_storage_plugins.filesystem import FilesystemStorage
 
@@ -30,6 +32,7 @@ from bandersnatch.verify import (  # isort:skip
     DownloadStats,
     get_latest_json,
     delete_unowned_files,
+    load_package,
     log_download_summary,
     metadata_verify,
     verify_producer,
@@ -762,10 +765,12 @@ def test_iter_package_files(tmp_path: Path) -> None:
     assert found == {f1, f2}
 
 
-def _pkg_json(filename: str, url: str, sha256: str, size: int | None) -> str:
+def _pkg_json(
+    filename: str, url: str, sha256: str, size: int | None, name: str = "mypackage"
+) -> str:
     """Minimal PyPI-style JSON for a single-file package."""
     return json.dumps({
-        "info": {"name": "mypackage"},
+        "info": {"name": name},
         "releases": {
             "1.0": [{
                 "filename": filename,
@@ -1555,6 +1560,471 @@ async def test_metadata_verify_live_run_logs_download_summary(
 
     assert "Downloaded 1 files (" in caplog.text
     assert "[DRY RUN]" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_load_package_applies_project_filter_plugins(tmp_path: Path) -> None:
+    """load_package() skips packages excluded by project filter plugins."""
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    for filename, pkg_name in (
+        ("blocked-pkg", "blocked-pkg"),
+        ("allowed-pkg", "allowed-pkg"),
+        ("secretpkg", "SecretPkg"),
+    ):
+        (jsonpath / filename).write_text(
+            json.dumps({
+                "info": {"name": pkg_name, "version": "1.0"},
+                "releases": {},
+            })
+        )
+
+    storage = _make_fs_storage(tmp_path)
+    master = Master("https://unittest.org")
+
+    class UpdateArgs:
+        dry_run = False
+        json_update = True
+        delete = False
+
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    blocklist_project
+    regex_project
+
+[blocklist]
+packages =
+    blocked-pkg
+
+[filter_regex]
+packages =
+    ^Secret.*
+""")
+        with mock.patch(
+            "bandersnatch.verify.get_latest_json", new_callable=AsyncMock
+        ) as mock_get_latest:
+            assert (
+                await load_package(
+                    master,
+                    storage,
+                    "blocked-pkg",
+                    tmp_path,
+                    UpdateArgs(),  # type: ignore[arg-type]
+                )
+                is None
+            )
+            mock_get_latest.assert_not_awaited()
+
+            # Regex matching the raw metadata name filters after loading JSON
+            assert (
+                await load_package(
+                    master,
+                    storage,
+                    "secretpkg",
+                    tmp_path,
+                    VerifyArgs(),  # type: ignore[arg-type]
+                )
+                is None
+            )
+
+            pkg = await load_package(
+                master,
+                storage,
+                "allowed-pkg",
+                tmp_path,
+                VerifyArgs(),  # type: ignore[arg-type]
+            )
+            assert pkg is not None
+            assert pkg.name == "allowed-pkg"
+
+        mock_config("""\
+[plugins]
+enabled =
+    allowlist_project
+
+[allowlist]
+packages =
+    allowed-pkg
+""")
+        assert (
+            await load_package(
+                master,
+                storage,
+                "blocked-pkg",
+                tmp_path,
+                VerifyArgs(),  # type: ignore[arg-type]
+            )
+            is None
+        )
+        allowed = await load_package(
+            master,
+            storage,
+            "allowed-pkg",
+            tmp_path,
+            VerifyArgs(),  # type: ignore[arg-type]
+        )
+        assert allowed is not None
+        assert allowed.name == "allowed-pkg"
+    finally:
+        mock_config("")
+
+
+@pytest.mark.asyncio
+async def test_load_package_applies_metadata_filter_plugins(tmp_path: Path) -> None:
+    """load_package() skips packages excluded by metadata filter plugins."""
+    import hashlib
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    sha256 = hashlib.sha256(b"data").hexdigest()
+    (jsonpath / "smallpkg").write_text(
+        _pkg_json(
+            "smallpkg-1.0.whl",
+            "https://files.pythonhosted.org/packages/aa/bb/smallpkg-1.0.whl",
+            sha256,
+            50,
+        )
+    )
+    (jsonpath / "bigpkg").write_text(
+        _pkg_json(
+            "bigpkg-1.0.whl",
+            "https://files.pythonhosted.org/packages/aa/bb/bigpkg-1.0.whl",
+            sha256,
+            500,
+        )
+    )
+
+    storage = _make_fs_storage(tmp_path)
+    master = Master("https://unittest.org")
+
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    size_project_metadata
+
+[size_project_metadata]
+max_package_size = 100B
+""")
+        assert (
+            await load_package(
+                master,
+                storage,
+                "bigpkg",
+                tmp_path,
+                VerifyArgs(),  # type: ignore[arg-type]
+            )
+            is None
+        )
+        small = await load_package(
+            master,
+            storage,
+            "smallpkg",
+            tmp_path,
+            VerifyArgs(),  # type: ignore[arg-type]
+        )
+        assert small is not None
+    finally:
+        mock_config("")
+
+
+@pytest.mark.asyncio
+async def test_verify_producer_applies_all_filters_and_loads_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """verify_producer() enforces project/file filters and initializes filters once."""
+    import hashlib
+
+    from bandersnatch_filter_plugins import filename_name
+
+    monkeypatch.setattr(filename_name.ExcludePlatformFilter, "_patterns", [])
+    monkeypatch.setattr(filename_name.ExcludePlatformFilter, "_packagetypes", [])
+    monkeypatch.setattr(
+        filename_name.ExcludePlatformFilter, "_architectures_excluded", []
+    )
+
+    sha256 = hashlib.sha256(b"wheel").hexdigest()
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+
+    (jsonpath / "blocked-pkg").write_text(
+        json.dumps({
+            "info": {"name": "blocked-pkg", "version": "1.0"},
+            "releases": {
+                "1.0": [{
+                    "filename": "blocked_pkg-1.0-py3-none-any.whl",
+                    "url": (
+                        "https://files.pythonhosted.org/packages/aa/bb/"
+                        "blocked_pkg-1.0-py3-none-any.whl"
+                    ),
+                    "size": 100,
+                    "digests": {"sha256": sha256},
+                    "upload_time_iso_8601": "2024-01-01T00:00:00Z",
+                }]
+            },
+        })
+    )
+    (jsonpath / "kept-pkg").write_text(
+        json.dumps({
+            "info": {"name": "kept-pkg", "version": "1.0"},
+            "releases": {
+                "1.0": [
+                    {
+                        "filename": "kept_pkg-1.0-cp312-cp312-win_amd64.whl",
+                        "url": (
+                            "https://files.pythonhosted.org/packages/cc/dd/"
+                            "kept_pkg-1.0-cp312-cp312-win_amd64.whl"
+                        ),
+                        "size": 200,
+                        "digests": {"sha256": sha256},
+                        "upload_time_iso_8601": "2024-01-01T00:00:00Z",
+                    },
+                    {
+                        "filename": "kept_pkg-1.0-cp312-cp312-manylinux_2_17_x86_64.whl",
+                        "url": (
+                            "https://files.pythonhosted.org/packages/ee/ff/"
+                            "kept_pkg-1.0-cp312-cp312-manylinux_2_17_x86_64.whl"
+                        ),
+                        "size": 150,
+                        "digests": {"sha256": sha256},
+                        "upload_time_iso_8601": "2024-01-01T00:00:00Z",
+                    },
+                ]
+            },
+        })
+    )
+
+    cfg = _verify_mirror_config(tmp_path)
+    storage = FilesystemStorage(config=cfg)
+    owned_files: list[PATH_TYPES] = []
+
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    blocklist_project
+    exclude_platform
+
+[blocklist]
+packages =
+    blocked-pkg
+platforms =
+    windows
+""")
+        with mock.patch(
+            "bandersnatch.verify.LoadedFilters", wraps=LoadedFilters
+        ) as spy_filters:
+            stats = await verify_producer(
+                Master("https://unittest.org"),
+                cfg,
+                storage,
+                owned_files,
+                tmp_path,
+                ["blocked-pkg", "kept-pkg"],
+                VerifyArgs(),  # type: ignore[arg-type]
+                None,
+            )
+
+        assert spy_filters.call_count == 1
+        assert stats == DownloadStats(file_count=1, total_bytes=150)
+        assert (
+            [Path(p).name for p in owned_files]
+            == ["kept_pkg-1.0-cp312-cp312-manylinux_2_17_x86_64.whl"]
+        )
+    finally:
+        mock_config("")
+
+
+@pytest.mark.asyncio
+async def test_metadata_verify_delete_removes_filtered_project_files(
+    tmp_path: Path,
+) -> None:
+    """metadata_verify --delete removes release files of projects excluded by filters."""
+    import hashlib
+
+    content = b"wheel content"
+    sha256 = hashlib.sha256(content).hexdigest()
+    blocked_url = (
+        "https://files.pythonhosted.org/packages/aa/bb/blocked_pkg-1.0-py3-none-any.whl"
+    )
+    kept_url = (
+        "https://files.pythonhosted.org/packages/cc/dd/kept_pkg-1.0-py3-none-any.whl"
+    )
+
+    blocked_artifact = tmp_path / "web" / convert_url_to_path(blocked_url)
+    blocked_artifact.parent.mkdir(parents=True)
+    blocked_artifact.write_bytes(content)
+
+    kept_artifact = tmp_path / "web" / convert_url_to_path(kept_url)
+    kept_artifact.parent.mkdir(parents=True)
+    kept_artifact.write_bytes(content)
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    (jsonpath / "blocked-pkg").write_text(
+        _pkg_json(
+            "blocked_pkg-1.0-py3-none-any.whl",
+            blocked_url,
+            sha256,
+            len(content),
+            name="blocked-pkg",
+        )
+    )
+    (jsonpath / "kept-pkg").write_text(
+        _pkg_json(
+            "kept_pkg-1.0-py3-none-any.whl",
+            kept_url,
+            sha256,
+            len(content),
+            name="kept-pkg",
+        )
+    )
+
+    cfg = _verify_mirror_config(tmp_path)
+
+    class DeleteArgs:
+        dry_run = False
+        delete = True
+        json_update = False
+        workers = 1
+
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    blocklist_project
+
+[blocklist]
+packages =
+    blocked-pkg
+""")
+        assert await metadata_verify(cfg, DeleteArgs()) == 0  # type: ignore[arg-type]
+        assert not blocked_artifact.exists()
+        assert kept_artifact.exists()
+    finally:
+        mock_config("")
+
+
+@pytest.mark.asyncio
+async def test_verify_filters_by_metadata_info_name_not_normalized_filename(
+    tmp_path: Path,
+) -> None:
+    """Project filters match metadata info.name (like mirror), not the normalized
+    JSON filename, so verify --delete never deletes files that mirror keeps."""
+    import hashlib
+
+    content = b"wheel content"
+    sha256 = hashlib.sha256(content).hexdigest()
+    underscore_url = (
+        "https://files.pythonhosted.org/packages/aa/bb/foo_nightly-1.0-py3-none-any.whl"
+    )
+    hyphen_url = (
+        "https://files.pythonhosted.org/packages/cc/dd/bar_nightly-1.0-py3-none-any.whl"
+    )
+
+    underscore_artifact = tmp_path / "web" / convert_url_to_path(underscore_url)
+    underscore_artifact.parent.mkdir(parents=True)
+    underscore_artifact.write_bytes(content)
+
+    hyphen_artifact = tmp_path / "web" / convert_url_to_path(hyphen_url)
+    hyphen_artifact.parent.mkdir(parents=True)
+    hyphen_artifact.write_bytes(content)
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    # Normalized filename is "foo-nightly", but PyPI metadata info.name is "foo_nightly"
+    (jsonpath / "foo-nightly").write_text(
+        _pkg_json(
+            "foo_nightly-1.0-py3-none-any.whl",
+            underscore_url,
+            sha256,
+            len(content),
+            name="foo_nightly",
+        )
+    )
+    # Both normalized filename and metadata info.name are "bar-nightly"
+    (jsonpath / "bar-nightly").write_text(
+        _pkg_json(
+            "bar_nightly-1.0-py3-none-any.whl",
+            hyphen_url,
+            sha256,
+            len(content),
+            name="bar-nightly",
+        )
+    )
+
+    cfg = _verify_mirror_config(tmp_path)
+
+    class DeleteArgs:
+        dry_run = False
+        delete = True
+        json_update = False
+        workers = 1
+
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    regex_project
+
+[filter_regex]
+packages =
+    .+-nightly$
+""")
+        assert await metadata_verify(cfg, DeleteArgs()) == 0  # type: ignore[arg-type]
+        # mirror keeps foo_nightly because ".+-nightly$" does not match "foo_nightly"
+        assert underscore_artifact.exists()
+        # bar-nightly matches ".+-nightly$" and is excluded/removed
+        assert not hyphen_artifact.exists()
+    finally:
+        mock_config("")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrupt", [b'{"info"', b'{"info": "\xff\xfe"}'])
+async def test_load_package_json_update_repairs_corrupt_json_with_project_filter(
+    tmp_path: Path, corrupt: bytes
+) -> None:
+    """Reading the saved name for project filters must not stop --json-update from
+    replacing saved JSON that is truncated or not valid UTF-8."""
+    json_path = tmp_path / "web" / "json" / "foo"
+    json_path.parent.mkdir(parents=True)
+    json_path.write_bytes(corrupt)
+
+    class UpdateArgs:
+        dry_run = False
+        json_update = True
+        delete = False
+
+    master = Master("https://unittest.org")
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    blocklist_project
+
+[blocklist]
+packages =
+    blocked-pkg
+""")
+        with mock.patch.object(
+            master,
+            "get_package_metadata",
+            AsyncMock(return_value={"info": {"name": "foo"}, "releases": {}}),
+        ):
+            pkg = await load_package(
+                master,
+                _make_fs_storage(tmp_path),
+                "foo",
+                tmp_path,
+                UpdateArgs(),  # type: ignore[arg-type]
+            )
+        assert pkg is not None
+        assert pkg.name == "foo"
+    finally:
+        mock_config("")
 
 
 if __name__ == "__main__":
