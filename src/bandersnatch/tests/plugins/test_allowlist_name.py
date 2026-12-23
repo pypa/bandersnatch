@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from packaging.requirements import InvalidRequirement
 
 import bandersnatch.filter
 import bandersnatch.storage
@@ -586,9 +587,10 @@ def test__allowlist_requirements__derives_names_from_urls_and_paths() -> None:
         "https://example.com/foo-1.0.tar.gz",
         "./dist/bar-2.0-py3-none-any.whl",
         "file:///tmp/baz-3.0.tar.gz",
+        "https://example.com/qux-1.0%2Bcu118-py3-none-any.whl",
     ])
 
-    assert {r.name for r in requirements} == {"foo", "bar", "baz"}
+    assert {r.name for r in requirements} == {"foo", "bar", "baz", "qux"}
 
 
 def test__allowlist_requirements__skips_unparseable_urls(
@@ -600,7 +602,12 @@ def test__allowlist_requirements__skips_unparseable_urls(
     ])
 
     assert {r.name for r in requirements} == {"foo"}
-    assert "Skipping invalid requirement line" in caplog.text
+    assert "Skipping requirement line" in caplog.text
+
+
+def test__allowlist_requirements__still_rejects_malformed_requirements() -> None:
+    with pytest.raises(InvalidRequirement):
+        _parse_package_lines(["foo=1.0", "bar==2.0"])
 
 
 def test__allowlist_requirements__comment_ending_in_backslash() -> None:

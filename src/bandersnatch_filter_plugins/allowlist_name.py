@@ -3,7 +3,7 @@ from collections.abc import Iterable, Iterator
 from itertools import takewhile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 if TYPE_CHECKING:
     from configparser import ConfigParser, SectionProxy
@@ -176,7 +176,7 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
     None when the filename is not a recognised sdist or wheel.
     """
     parsed = urlsplit(package_line)
-    path = parsed.path if parsed.scheme or parsed.netloc else package_line
+    path = unquote(parsed.path) if parsed.scheme else package_line
     filename = PurePosixPath(path.replace("\\", "/")).name
     try:
         name, _ = parse_sdist_filename(filename)
@@ -207,7 +207,14 @@ def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
         except InvalidRequirement:
             requirement = _requirement_from_url(package_line)
             if requirement is None:
-                logger.warning("Skipping invalid requirement line: %s", package_line)
+                # Only URLs and paths are skipped. Anything else is a mistake, and
+                # dropping it would quietly leave a package out of the mirror.
+                if "/" not in package_line and "\\" not in package_line:
+                    raise
+                logger.warning(
+                    "Skipping requirement line, no project name in its URL or path: %s",
+                    package_line,
+                )
                 continue
         requirement.name = canonicalize_name(requirement.name)
         filtered_requirements.add(requirement)
