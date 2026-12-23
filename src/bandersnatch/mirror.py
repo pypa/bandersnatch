@@ -237,6 +237,17 @@ class Mirror:
         raise NotImplementedError()
 
 
+def _index_version_sort_key(path: Path) -> str:
+    """Order versioned simple pages by the timestamp in their name.
+
+    The name is ``index_<serial>_<timestamp><ext>``. Sorting the whole name
+    compares the serial as text, which puts ``index_10`` before ``index_9`` and
+    keeps the wrong page when the serial gains a digit.
+    """
+    parts = path.name.split("_", 2)
+    return parts[2] if len(parts) == 3 else path.name
+
+
 class BandersnatchMirror(Mirror):
     need_index_sync = True
     errors = False
@@ -1146,7 +1157,8 @@ class BandersnatchMirror(Mirror):
         else:
             for ext in (".html", ".v1_html", ".v1_json"):
                 version_files = sorted(
-                    p for p in versions_path.iterdir() if p.name.endswith(ext)
+                    (p for p in versions_path.iterdir() if p.name.endswith(ext)),
+                    key=_index_version_sort_key,
                 )
                 version_files_to_remove = (
                     len(version_files) - self.keep_index_versions + 1
