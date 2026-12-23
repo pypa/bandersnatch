@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -145,19 +146,36 @@ def get_requirement_files(allowlist: "SectionProxy") -> Iterator[Path]:
             yield requirements_path / requirement
 
 
-def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
-    """Parse a requirement line
+def _logical_lines(lines: Iterable[str]) -> Iterator[str]:
+    """Join lines continued with a trailing backslash"""
+    pending = ""
+    for line in lines:
+        line = line.strip()
+        if line.startswith("#"):
+            line = ""  # a comment ends a continuation, as in pip
+        if line.endswith("\\"):
+            pending += line.rstrip("\\") + " "
+            continue
+        yield pending + line
+        pending = ""
+    yield pending
 
-    ignores commented line
-    and inline comments
+
+def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
+    """Parse requirements file lines
+
+    Ignores comments, pip option lines and the options after a requirement,
+    such as the --hash options pip-compile --generate-hashes writes
     """
     filtered_requirements: set[Requirement] = set()
-    for package_line in package_lines:
-        package_line = package_line.strip()
-        if not package_line or package_line.startswith(("#", "-")):
+    for line in _logical_lines(package_lines):
+        line, *_ = line.split("#", maxsplit=1)
+        # As pip does, everything from the first option on isn't the requirement
+        words = takewhile(lambda word: not word.startswith("-"), line.split())
+        package_line = " ".join(words)
+        if not package_line:
             continue
-        package_line, *_ = package_line.split("#", maxsplit=1)
-        requirement = Requirement(package_line.strip())
+        requirement = Requirement(package_line)
         requirement.name = canonicalize_name(requirement.name)
         filtered_requirements.add(requirement)
     return filtered_requirements
