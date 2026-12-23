@@ -3,6 +3,7 @@
 ## Bug Fixes
 
 - Strip `--hash` options from a requirement and join its continuation lines before parsing an allowlist requirements file, so a `pip-compile --generate-hashes` file no longer raises `InvalidRequirement` at startup. `PR #2460`
+- Sort kept index versions by their timestamp rather than by the whole file name, so a project whose serial gains a digit no longer has its newest page deleted while an older one is kept. `PR #2462`
 
 # 8.4.0
 
