@@ -304,7 +304,22 @@ async def load_package(
     args: argparse.Namespace,
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     stop_on_error: bool = False,
+    loaded_filters: LoadedFilters | None = None,
 ) -> Package | None:
+    if loaded_filters is None:
+        loaded_filters = LoadedFilters()
+
+    # The filters load, and the allowlist resolves its dependencies, on first use
+    with resolver.dry_run() if args.dry_run else nullcontext():
+        project_filters = loaded_filters.filter_project_plugins()
+
+    if not all(
+        plugin.filter({"info": {"name": json_file}})
+        for plugin in project_filters
+        if plugin
+    ):
+        logger.debug(f"Skipping {json_file}: excluded by project filter plugin")
+        return None
 
     json_base = mirror_base_path / "web" / "json"
     json_full_path = json_base / json_file
@@ -341,10 +356,22 @@ async def load_package(
         )
         return None
 
-    # apply releases filter plugins like class Package
-    loaded_filters = LoadedFilters()
-    # The filters load, and the allowlist resolves its dependencies, on first use
+    if pkg.info["name"] != json_file and not all(
+        plugin.filter({"info": {"name": pkg.info["name"]}})
+        for plugin in project_filters
+        if plugin
+    ):
+        logger.debug(
+            f"Skipping {json_file} ({pkg.info['name']}): "
+            "excluded by project filter plugin"
+        )
+        return None
+
+    # Apply metadata, release-file, and release filter plugins like mirror
     with resolver.dry_run() if args.dry_run else nullcontext():
+        if not pkg.filter_metadata(loaded_filters.filter_metadata_plugins()):
+            logger.debug(f"Skipping {json_file}: excluded by metadata filter plugin")
+            return None
         pkg.filter_all_releases_files(loaded_filters.filter_release_file_plugins())
         pkg.filter_all_releases(loaded_filters.filter_release_plugins())
 
@@ -361,6 +388,7 @@ async def verify(
     args: argparse.Namespace,
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     stats: DownloadStats | None = None,
+    loaded_filters: LoadedFilters | None = None,
 ) -> None:
     """
     Verify a single package JSON file and remediate any missing/corrupt files.
@@ -382,6 +410,7 @@ async def verify(
         args,
         executor,
         stop_on_error,
+        loaded_filters=loaded_filters,
     )
 
     if pkg is None:
@@ -490,7 +519,11 @@ async def verify_producer(
     json_files: list[str],
     args: argparse.Namespace,
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
+    loaded_filters: LoadedFilters | None = None,
 ) -> DownloadStats:
+    if loaded_filters is None:
+        loaded_filters = LoadedFilters()
+
     queue: asyncio.Queue = asyncio.Queue()
     for jf in json_files:
         await queue.put(jf)
@@ -514,6 +547,7 @@ async def verify_producer(
                 args,
                 executor,
                 stats=local_stats,
+                loaded_filters=loaded_filters,
             )
         return local_stats
 

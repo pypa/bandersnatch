@@ -2,6 +2,7 @@
 
 ## Bug Fixes
 
+- Apply project and metadata filter plugins during `bandersnatch verify` (matching `mirror`), and initialize enabled filter plugins once per verify run instead of per package. `PR #2465`
 - Strip `--hash` options from a requirement and join its continuation lines before parsing an allowlist requirements file, so a `pip-compile --generate-hashes` file no longer raises `InvalidRequirement` at startup. `PR #2460`
 
 # 8.4.0
