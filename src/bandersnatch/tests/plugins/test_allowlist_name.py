@@ -572,25 +572,21 @@ requirements =
 
 
 def test__allowlist_requirements__parses_hash_pinned_lines() -> None:
-    requirements = _parse_package_lines(
-        [
-            "foo==1.2.0 --hash=sha256:aaaa --hash=sha256:bbbb",
-            "--hash=sha256:cccc",
-            "bar==2.0.0",
-        ]
-    )
+    requirements = _parse_package_lines([
+        "foo==1.2.0 --hash=sha256:aaaa --hash=sha256:bbbb",
+        "--hash=sha256:cccc",
+        "bar==2.0.0",
+    ])
 
     assert {r.name for r in requirements} == {"foo", "bar"}
 
 
 def test__allowlist_requirements__derives_names_from_urls_and_paths() -> None:
-    requirements = _parse_package_lines(
-        [
-            "https://example.com/foo-1.0.tar.gz",
-            "./dist/bar-2.0-py3-none-any.whl",
-            "file:///tmp/baz-3.0.tar.gz",
-        ]
-    )
+    requirements = _parse_package_lines([
+        "https://example.com/foo-1.0.tar.gz",
+        "./dist/bar-2.0-py3-none-any.whl",
+        "file:///tmp/baz-3.0.tar.gz",
+    ])
 
     assert {r.name for r in requirements} == {"foo", "bar", "baz"}
 
@@ -598,12 +594,10 @@ def test__allowlist_requirements__derives_names_from_urls_and_paths() -> None:
 def test__allowlist_requirements__skips_unparseable_urls(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    requirements = _parse_package_lines(
-        [
-            "https://example.com/download",
-            "foo==1.0",
-        ]
-    )
+    requirements = _parse_package_lines([
+        "https://example.com/download",
+        "foo==1.0",
+    ])
 
     assert {r.name for r in requirements} == {"foo"}
     assert "Skipping invalid requirement line" in caplog.text
