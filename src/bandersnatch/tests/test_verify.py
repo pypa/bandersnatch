@@ -1982,5 +1982,50 @@ packages =
         mock_config("")
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrupt", [b'{"info"', b'{"info": "\xff\xfe"}'])
+async def test_load_package_json_update_repairs_corrupt_json_with_project_filter(
+    tmp_path: Path, corrupt: bytes
+) -> None:
+    """Reading the saved name for project filters must not stop --json-update from
+    replacing saved JSON that is truncated or not valid UTF-8."""
+    json_path = tmp_path / "web" / "json" / "foo"
+    json_path.parent.mkdir(parents=True)
+    json_path.write_bytes(corrupt)
+
+    class UpdateArgs:
+        dry_run = False
+        json_update = True
+        delete = False
+
+    master = Master("https://unittest.org")
+    try:
+        mock_config("""\
+[plugins]
+enabled =
+    blocklist_project
+
+[blocklist]
+packages =
+    blocked-pkg
+""")
+        with mock.patch.object(
+            master,
+            "get_package_metadata",
+            AsyncMock(return_value={"info": {"name": "foo"}, "releases": {}}),
+        ):
+            pkg = await load_package(
+                master,
+                _make_fs_storage(tmp_path),
+                "foo",
+                tmp_path,
+                UpdateArgs(),  # type: ignore[arg-type]
+            )
+        assert pkg is not None
+        assert pkg.name == "foo"
+    finally:
+        mock_config("")
+
+
 if __name__ == "__main__":
     pytest.main(sys.argv)

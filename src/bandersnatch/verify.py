@@ -334,7 +334,7 @@ async def load_package(
         try:
             with storage_backend.open_file(json_full_path, text=True) as jfp:
                 loaded = json.load(jfp)
-        except json.decoder.JSONDecodeError:
+        except ValueError:  # bad JSON or bad UTF-8, which --json-update can repair
             loaded = None
         if isinstance(loaded, dict):
             saved_metadata = loaded
