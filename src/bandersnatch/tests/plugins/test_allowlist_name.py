@@ -1,5 +1,8 @@
 from pathlib import Path
 
+import pytest
+from packaging.requirements import InvalidRequirement
+
 import bandersnatch.filter
 import bandersnatch.storage
 from bandersnatch.master import Master
@@ -577,6 +580,34 @@ def test__allowlist_requirements__parses_hash_pinned_lines() -> None:
     ])
 
     assert {r.name for r in requirements} == {"foo", "bar"}
+
+
+def test__allowlist_requirements__derives_names_from_urls_and_paths() -> None:
+    requirements = _parse_package_lines([
+        "https://example.com/foo-1.0.tar.gz",
+        "./dist/bar-2.0-py3-none-any.whl",
+        "file:///tmp/baz-3.0.tar.gz",
+        "https://example.com/qux-1.0%2Bcu118-py3-none-any.whl",
+    ])
+
+    assert {r.name for r in requirements} == {"foo", "bar", "baz", "qux"}
+
+
+def test__allowlist_requirements__skips_unparseable_urls(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    requirements = _parse_package_lines([
+        "https://example.com/download",
+        "foo==1.0",
+    ])
+
+    assert {r.name for r in requirements} == {"foo"}
+    assert "Skipping requirement line" in caplog.text
+
+
+def test__allowlist_requirements__still_rejects_malformed_requirements() -> None:
+    with pytest.raises(InvalidRequirement):
+        _parse_package_lines(["foo=1.0", "bar==2.0"])
 
 
 def test__allowlist_requirements__comment_ending_in_backslash() -> None:
