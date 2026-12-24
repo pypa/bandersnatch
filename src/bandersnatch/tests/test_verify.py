@@ -1313,7 +1313,11 @@ async def test_verify_skips_invalid_release_file_size(
             stats=stats,
         )
 
-    assert all_files == []
+    release_file = tmp_path / "web/packages/aa/bb/cc/mypackage-1.0.whl"
+    assert all_files == [
+        release_file,
+        release_file.with_name("mypackage-1.0.whl.metadata"),
+    ]
     assert stats == DownloadStats()
     assert "Invalid size" in caplog.text
 
@@ -1905,6 +1909,81 @@ packages =
         assert kept_artifact.exists()
     finally:
         mock_config("")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize("broken", ["truncated", "no info"])
+async def test_metadata_verify_delete_keeps_files_with_unreadable_metadata(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, broken: str, dry_run: bool
+) -> None:
+    """metadata_verify --delete deletes nothing if it can't tell what is unowned."""
+    import hashlib
+
+    content = b"wheel content"
+    sha256 = hashlib.sha256(content).hexdigest()
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    artifacts = []
+    for name in ("broken", "good"):
+        url = f"https://files.pythonhosted.org/packages/aa/bb/{name}-1.0.whl"
+        artifact = tmp_path / "web" / convert_url_to_path(url)
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        artifact.write_bytes(content)
+        artifacts.append(artifact)
+        (jsonpath / name).write_text(
+            _pkg_json(f"{name}-1.0.whl", url, sha256, len(content), name=name)
+        )
+
+    broken_json = jsonpath / "broken"
+    metadata = json.loads(broken_json.read_text())
+    if broken == "truncated":
+        broken_json.write_text(broken_json.read_text()[:-20])
+    else:
+        del metadata["info"]
+        broken_json.write_text(json.dumps(metadata))
+
+    args = VerifyArgs()
+    args.dry_run = dry_run
+    args.delete = True
+
+    with caplog.at_level(logging.INFO):
+        assert await metadata_verify(_verify_mirror_config(tmp_path), args) == 1  # type: ignore[arg-type]
+
+    assert all(artifact.exists() for artifact in artifacts)
+    assert "cannot be read: broken." in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [None, "unknown"])
+async def test_metadata_verify_delete_removes_only_unowned_files(
+    tmp_path: Path, size: Any
+) -> None:
+    """A file without a valid size is kept, a partial temporary JSON is ignored."""
+    url = "https://files.pythonhosted.org/packages/aa/bb/mypackage-1.0.whl"
+    artifact = tmp_path / "web" / convert_url_to_path(url)
+    core_metadata = artifact.with_name(f"{artifact.name}.metadata")
+    unowned = artifact.with_name("unowned-1.0.whl")
+    artifact.parent.mkdir(parents=True)
+    for path in (artifact, core_metadata, unowned):
+        path.write_bytes(b"content")
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    package_json = _pkg_json(artifact.name, url, "abc", size)
+    (jsonpath / "mypackage").write_text(package_json)
+    # Left behind by FilesystemStorage.rewrite() when a write fails
+    (jsonpath / ".mypackage.x1y2z3").write_text(package_json[:20])
+
+    args = VerifyArgs()
+    args.dry_run = False
+    args.delete = True
+
+    assert await metadata_verify(_verify_mirror_config(tmp_path), args) == 0  # type: ignore[arg-type]
+
+    assert artifact.exists()
+    assert core_metadata.exists()
+    assert not unowned.exists()
 
 
 @pytest.mark.asyncio

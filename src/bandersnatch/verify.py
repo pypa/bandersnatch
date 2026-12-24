@@ -168,6 +168,8 @@ class _FileIndex:
     ) -> None:
         self.connection = connection
         self.directory = directory
+        # JSON files whose release files are unknown, so not in the index
+        self.unreadable: list[str] = []
         connection.execute("PRAGMA journal_mode = OFF")
         connection.execute("PRAGMA synchronous = OFF")
         connection.execute("PRAGMA locking_mode = EXCLUSIVE")
@@ -315,9 +317,12 @@ async def load_package(
     executor: concurrent.futures.ThreadPoolExecutor | None = None,
     stop_on_error: bool = False,
     loaded_filters: LoadedFilters | None = None,
+    unreadable: list[str] | None = None,
 ) -> Package | None:
     if loaded_filters is None:
         loaded_filters = LoadedFilters()
+    if unreadable is None:
+        unreadable = []
 
     # The filters load, and the allowlist resolves its dependencies, on first use
     with resolver.dry_run() if args.dry_run else nullcontext():
@@ -381,6 +386,7 @@ async def load_package(
             logger.error(
                 f"Failed to load {json_full_path} metadata: {jde} - skipping ..."
             )
+            unreadable.append(json_file)
             return None
 
     try:
@@ -389,6 +395,7 @@ async def load_package(
         logger.error(
             f"Failed to load {json_full_path} into a Package: {e} - skipping ..."
         )
+        unreadable.append(json_file)
         return None
 
     if project_filters and not _passes_project_filters(
@@ -435,6 +442,11 @@ async def verify(
     digest_name = config.get("mirror", "digest_name", fallback="sha256")
     core_metadata_save = config.getboolean("mirror", "core-metadata", fallback=True)
 
+    unreadable = (
+        all_package_files.unreadable
+        if isinstance(all_package_files, _FileIndex)
+        else []
+    )
     pkg = await load_package(
         master,
         storage_backend,
@@ -444,6 +456,7 @@ async def verify(
         executor,
         stop_on_error,
         loaded_filters=loaded_filters,
+        unreadable=unreadable,
     )
 
     if pkg is None:
@@ -451,10 +464,15 @@ async def verify(
 
     # Build the expected FileSpec list for all release files in this package.
     specs: list[FileSpec] = []
+    unverifiable: list[PATH_TYPES] = []
     for release_version in pkg.releases:
         for jpkg in pkg.releases[release_version]:
             file_size = _parse_release_file_size(jpkg, json_file)
             if file_size is None:
+                # Can't be verified, but still belongs to the package
+                path = local_release_file_path(mirror_base_path / "web", jpkg["url"])
+                if path is not None:
+                    unverifiable += [path, path.with_name(f"{path.name}.metadata")]
                 continue
             raw_time = jpkg.get("upload_time_iso_8601", "1970-01-01T00:00:00Z")
             upload_time = datetime.datetime.fromisoformat(
@@ -500,6 +518,7 @@ async def verify(
 
     if all_package_files is not None:
         all_package_files.extend(spec.path for spec in specs)
+        all_package_files.extend(unverifiable)
 
     # Ask the storage backend which files are missing or corrupt.
     deferred_exception = None
@@ -652,6 +671,17 @@ async def metadata_verify(config: ConfigParser, args: Namespace) -> int:
 
         if index is None:
             return 0
+
+        # An interrupted write leaves a hidden temporary file, which is no package
+        unreadable = [name for name in index.unreadable if not name.startswith(".")]
+        if unreadable:
+            # Their release files would look unowned
+            logger.error(
+                "Not deleting unowned files, the metadata of these packages cannot "
+                + f"be read: {', '.join(sorted(unreadable))}. Run "
+                + "'bandersnatch verify --json-update' to fetch it again"
+            )
+            return 1
 
         return await delete_unowned_files(
             storage_backend, mirror_base_path, executor, index, args.dry_run
