@@ -2,7 +2,7 @@
 
 ## Bug Fixes
 
-- `bandersnatch sync` now exits with status 1 if a requested package fails to sync or does not exist on the master server. It used to exit with 0. `PR #XXXX`
+- `bandersnatch sync` now exits with status 1 if a requested package fails to sync or does not exist on the master server. It used to exit with 0. `PR #2469`
 
 # 8.5.0
 
