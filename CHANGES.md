@@ -1,8 +1,13 @@
 # Unreleased
 
+# 8.5.0
+
+## Changed behavior
+
+- `bandersnatch verify` now applies project and metadata filter plugins, as `mirror` does. **`verify --delete` now removes release files of projects excluded by those filters, including ones fetched with `bandersnatch sync`.** Earlier versions kept them. Run `bandersnatch verify --delete --dry-run` first to list what would be removed. Filter plugins are also initialized once per verify run instead of per package. `PR #2465`
+
 ## Bug Fixes
 
-- Apply project and metadata filter plugins during `bandersnatch verify` (matching `mirror`), and initialize enabled filter plugins once per verify run instead of per package. `verify --delete` now removes release files of projects excluded by project or metadata filters, including ones fetched with `bandersnatch sync`. `PR #2465`
 - Strip `--hash` options from a requirement and join its continuation lines before parsing an allowlist requirements file, so a `pip-compile --generate-hashes` file no longer raises `InvalidRequirement` at startup. `PR #2460`
 - Derive allowlist project names from bare artifact URLs and local paths, as pip does, and skip URLs and paths that don't name a project with a warning instead of failing to load the allowlist. `PR #2464`
 - Sort kept index versions by their timestamp rather than by the whole file name, so a project whose serial gains a digit no longer has its newest page deleted while an older one is kept. `PR #2462`
