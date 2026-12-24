@@ -43,6 +43,18 @@ enabled =
     ...
 ```
 
+## Filters and `bandersnatch verify`
+
+Since 8.5.0, `bandersnatch verify` applies every enabled filter plugin, as `bandersnatch mirror` does. Earlier versions applied only the release and release file filters, and ignored project filters (such as `blocklist_project`, `allowlist_project` and `regex_project`) and metadata filters (such as `size_project_metadata` and `regex_project_metadata`).
+
+For a project excluded by a project or metadata filter, `verify` no longer checks its release files or downloads missing ones.
+
+```{warning}
+Since 8.5.0, `bandersnatch verify --delete` removes the release files of projects excluded by project or metadata filters. This includes packages fetched with `bandersnatch sync`, which does not run project filters. Earlier versions kept those files.
+
+After upgrading or changing your filters, run `bandersnatch verify --delete --dry-run` first to list the files that would be removed.
+```
+
 ## allowlist / blocklist filtering settings
 
 The blocklist / allowlist settings are in configuration sections named **[blocklist]** and **[allowlist]**

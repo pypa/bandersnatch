@@ -171,9 +171,10 @@ already in `web/json`, so it cannot discover missing projects.
 
 **Defer `bandersnatch verify --delete` while investigating completeness.**
 It removes unreferenced files, and incomplete metadata can leave legitimate
-release files unreferenced. `verify --delete` also removes release files of
-projects excluded by configured project or metadata filters, including packages
-fetched directly with `bandersnatch sync` (which does not run project filters).
+release files unreferenced. Since 8.5.0, `verify --delete` also removes release
+files of projects excluded by configured project or metadata filters, including
+packages fetched directly with `bandersnatch sync` (which does not run project
+filters). Earlier versions kept those files.
 Run `bandersnatch verify --delete --dry-run` first to review what would be
 removed.
 
