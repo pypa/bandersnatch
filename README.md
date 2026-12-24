@@ -177,7 +177,8 @@ files of projects excluded by configured project or metadata filters, including
 packages fetched directly with `bandersnatch sync` (which does not run project
 filters). Earlier versions kept those files.
 Run `bandersnatch verify --delete --dry-run` first to review what would be
-removed.
+removed. If the saved metadata of a package cannot be read, nothing is deleted
+and the exit status is 1.
 
 #### Other Commands
 
