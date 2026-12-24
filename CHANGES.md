@@ -2,7 +2,7 @@
 
 ## Bug Fixes
 
-- `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #XXXX`
+- `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #2468`
 
 # 8.5.0
 
