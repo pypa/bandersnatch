@@ -162,7 +162,8 @@ even with `--force-check`. Run `bandersnatch mirror` to finish that work
 before previewing the full list.
 
 Run `bandersnatch mirror --force-check` for a full sync, which can take hours.
-To repair a known project such as Poetry, run `bandersnatch sync poetry`.
+To repair a known project such as Poetry, run `bandersnatch sync poetry`. The
+exit status is 1 if a requested package fails to sync or does not exist.
 
 `bandersnatch verify` checks release files referenced by locally saved JSON
 metadata. Success does not mean every upstream project is present.

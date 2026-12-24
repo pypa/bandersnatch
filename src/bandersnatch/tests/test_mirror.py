@@ -17,6 +17,7 @@ from pytest_mock import MockerFixture
 
 from bandersnatch import utils
 from bandersnatch.configuration import BandersnatchConfig, Singleton
+from bandersnatch.errors import PackageNotFound
 from bandersnatch.master import Master
 from bandersnatch.mirror import (
     BandersnatchMirror,
@@ -1517,6 +1518,28 @@ def make_mock_synchronize(
         return retval
 
     return mock_synchronize
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(None, 0), (PackageNotFound("foo"), 1), (OSError("disk is full"), 1)],
+)
+async def test_sync_subcommand_exit_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception | None,
+    status: int,
+) -> None:
+    config = BandersnatchConfig(load_defaults=True)
+    config.read_dict({"mirror": {"directory": (tmp_path / "mirror").as_posix()}})
+    monkeypatch.setattr(
+        "bandersnatch.package.Package.update_metadata",
+        mock.AsyncMock(side_effect=error),
+    )
+    monkeypatch.setattr(BandersnatchMirror, "process_package", mock.AsyncMock())
+
+    assert await mirror_cmd(config, ["foo"], sync_simple_index=False) == status
 
 
 # This is a test to check that a diff file is NOT created when 'diff-file' isn't set in

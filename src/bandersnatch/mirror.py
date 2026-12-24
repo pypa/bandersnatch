@@ -589,13 +589,17 @@ class BandersnatchMirror(Mirror):
 
         Only ``PackageNotFound`` reaches this hook. A stale serial stays on
         the list and its files stay on disk. ``bandersnatch sync`` does not
-        resume the mirror todo, so this hook does nothing in that mode.
+        resume the mirror todo, so this hook only records an error in that mode.
 
         ``cleanup_todo`` removes the name from the todo list.
         ``delete_missing_packages`` deletes release blobs and simple API
         pages named by local JSON metadata. Both default to off.
         """
-        if not self.need_wrapup or self.preview is not None:
+        if not self.need_wrapup:
+            # The user asked for this package by name
+            self.errors = True
+            return
+        if self.preview is not None:
             return
         if self.delete_missing_packages:
             loop = asyncio.get_running_loop()
@@ -1481,5 +1485,9 @@ async def mirror(
         await storage_plugin.loop.run_in_executor(
             storage_plugin.executor, diff_full_path.write_text, diff_text
         )
+
+    if specific_packages is not None and mirror.errors:
+        logger.error("Not all of the requested packages were synced")
+        return 1
 
     return 0
