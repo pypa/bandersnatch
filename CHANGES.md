@@ -2,6 +2,8 @@
 
 ## Bug Fixes
 
+- The `latest_release` filter can optionally keep non-PEP 440 release names with `keep_invalid_versions = true` when sorting by version. `PR #1784`
+
 - `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #2468`
 - `bandersnatch sync` now exits with status 1 if a requested package fails to sync or does not exist on the master server. It used to exit with 0. `PR #2469`
 
