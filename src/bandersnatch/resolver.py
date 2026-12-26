@@ -43,6 +43,7 @@ from packaging.version import InvalidVersion, Version
 from .config.exceptions import ConfigError
 from .config.proxy import proxy_address_from_env
 from .master import FIVE_HOURS_FLOAT
+from .requirements import names_whole_project, parse_requirement, requirement_lines
 
 logger = logging.getLogger("bandersnatch")
 
@@ -1123,14 +1124,15 @@ def _blocklisted_names(config: ConfigParser) -> set[str]:
     if "all" not in enabled and "blocklist_project" not in enabled:
         return set()
     names = set()
-    for line in _lines(config.get("blocklist", "packages", fallback="")):
+    package_lines = config.get("blocklist", "packages", fallback="").splitlines()
+    for line in requirement_lines(package_lines):
         try:
-            req = Requirement(line)
+            requirement = parse_requirement(line)
         except InvalidRequirement:
             continue
         # Like the plugin: a line with a specifier is for blocklist_release
-        if req.name == line:
-            names.add(canonicalize_name(req.name))
+        if names_whole_project(requirement):
+            names.add(requirement.name)
     return names
 
 

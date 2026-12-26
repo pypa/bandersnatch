@@ -1084,12 +1084,13 @@ def test_expand_allowlist_rewrites_cache_with_bad_entries_table(
     assert len(json.loads(cache_file.read_text())["entries"]) == 1
 
 
+@pytest.mark.parametrize("line", ["h11", "H11  # a note", "h11 --hash=sha256:0123"])
 def test_expand_allowlist_blocklist_warning(
-    tmp_path: Path, fake_uv: FakeResolver, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, fake_uv: FakeResolver, caplog: pytest.LogCaptureFixture, line: str
 ) -> None:
     config = resolve_config(tmp_path)
     config["plugins"]["enabled"] += "\nblocklist_project"
-    config["blocklist"] = {"packages": "\nh11\n"}
+    config["blocklist"] = {"packages": f"\n{line}\n"}
     with caplog.at_level(logging.WARNING, logger="bandersnatch"):
         expand_allowlist(config, [Requirement("httpx")], "x")
     assert (

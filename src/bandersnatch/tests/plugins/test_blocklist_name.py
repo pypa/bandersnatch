@@ -1,5 +1,8 @@
 from pathlib import Path
 
+import pytest
+from packaging.requirements import InvalidRequirement
+
 import bandersnatch.filter
 from bandersnatch.master import Master
 from bandersnatch.mirror import BandersnatchMirror
@@ -7,6 +10,26 @@ from bandersnatch.package import Package
 from bandersnatch.tests.mock_config import mock_config
 
 # BlockList Project
+
+
+@pytest.mark.parametrize(
+    "line", ["foo  # a note", "foo \\\n    --hash=sha256:0123", "Foo"]
+)
+def test__blocklist_project__reads__requirement_lines(line: str) -> None:
+    mock_config(f"""\
+[plugins]
+enabled =
+    blocklist_project
+[blocklist]
+packages =
+    # a comment
+    {line}
+    bar[extra]
+""")
+
+    (plugin,) = bandersnatch.filter.LoadedFilters().filter_project_plugins()
+    assert plugin.check_match(name="foo")
+    assert not plugin.check_match(name="bar")
 
 
 def test__blocklist_project__loads__explicitly_enabled() -> None:
@@ -225,3 +248,53 @@ packages =
     pkg.filter_all_releases(mirror.filters.filter_release_plugins())
 
     assert pkg.releases == {"1.2.1": {}}
+
+
+def test__blocklist_release__inline__comment() -> None:
+    mock_config("""\
+[plugins]
+enabled =
+    blocklist_release
+[blocklist]
+packages =
+    foo==1.2.0  # a broken release
+""")
+
+    (plugin,) = bandersnatch.filter.LoadedFilters().filter_release_plugins()
+    info = {"name": "foo"}
+    assert not plugin.filter({"info": info, "version": "1.2.0"})
+    assert plugin.filter({"info": info, "version": "1.2.1"})
+
+
+def test__blocklist_project__still_rejects_urls() -> None:
+    # Unlike the allowlist, which takes the project name from an artifact URL:
+    # blocking one file must not block the whole project
+    mock_config("""\
+[plugins]
+enabled =
+    blocklist_project
+[blocklist]
+packages =
+    https://example.com/foo-1.0.tar.gz
+""")
+
+    with pytest.raises(InvalidRequirement):
+        bandersnatch.filter.LoadedFilters().filter_project_plugins()
+
+
+@pytest.mark.parametrize("plugin", ["blocklist_project", "blocklist_release"])
+def test__blocklist__rejects_lines_without_a_requirement(plugin: str) -> None:
+    # Skipping it would leave the project unblocked
+    mock_config(f"""\
+[plugins]
+enabled =
+    {plugin}
+[blocklist]
+packages =
+    - foo
+""")
+
+    filters = bandersnatch.filter.LoadedFilters()
+    with pytest.raises(InvalidRequirement):
+        filters.filter_project_plugins()
+        filters.filter_release_plugins()
