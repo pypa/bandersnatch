@@ -185,3 +185,25 @@ simple{0}index.v1_html
 simple{0}index.v1_json""".format(sep) == utils.find(td_path)
         # Check format of JSON
         assert (simple_dir / "index.v1_json").open("r").read() == expected
+
+
+def test_json_package_page_null_requires_python_and_upload_time() -> None:
+    from copy import deepcopy
+    from json import loads
+    from typing import Any
+
+    # PyPI's JSON API reports a file with no Requires-Python or upload time as null.
+    metadata: dict[str, Any] = deepcopy(SIXTYNINE_METADATA)
+    for release in metadata["releases"].values():
+        for release_file in release:
+            release_file["requires_python"] = None
+            release_file["upload_time_iso_8601"] = None
+    p = Package("69")
+    p._metadata = metadata
+
+    s = SimpleAPI(Storage(), SimpleFormat.JSON, [], "sha256", False, None)
+    files = {f["filename"]: f for f in loads(s.generate_json_simple_page(p))["files"]}
+    # PEP 691 has both keys as strings, so a null must not reach the page.
+    for name, page_file in files.items():
+        assert page_file["requires-python"] == "", name
+        assert page_file["upload-time"] == "", name

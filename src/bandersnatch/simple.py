@@ -227,14 +227,18 @@ class SimpleAPI:
 
         # Add release files into the JSON dict
         for r in release_files:
+            # PyPI's JSON API reports a file with no Requires-Python or upload time as
+            # null, while PEP 691 has requires-python and upload-time as strings (and
+            # omits them when the file has no value). A null would hand a client a JSON
+            # null where the spec promises a string, so write the empty string instead.
             file_json: dict[str, Any] = {
                 "filename": r["filename"],
                 "hashes": {
                     self.digest_name: r["digests"][self.digest_name],
                 },
-                "requires-python": r.get("requires_python", ""),
+                "requires-python": r.get("requires_python") or "",
                 "size": r["size"],
-                "upload-time": r.get("upload_time_iso_8601", ""),
+                "upload-time": r.get("upload_time_iso_8601") or "",
                 "url": self._file_url_to_local_url(r["url"]),
                 "yanked": r.get("yanked", False),
             }
