@@ -258,6 +258,27 @@ def test_main_force_check_no_status_file(
     mirror_coro.assert_awaited_once()
 
 
+def test_main_force_check_cannot_remove_todo(
+    mocker: "MockerFixture", caplog: pytest.LogCaptureFixture, tmpdir: Path
+) -> None:
+    """A todo list that can't be deleted is logged, and the sync goes on."""
+    mirror_coro = mocker.patch(
+        "bandersnatch.mirror.mirror", new_callable=mock.AsyncMock, return_value=0
+    )
+    mocker.patch(
+        "bandersnatch_storage_plugins.filesystem.FilesystemStorage.delete_file",
+        side_effect=PermissionError("locked"),
+    )
+    config_path = _write_force_check_config(tmpdir)
+    (Path(tmpdir) / "todo").write_text("34\nfrom-todo 33", encoding="ascii")
+
+    sys.argv = ["bandersnatch", "-c", str(config_path), "mirror", "--force-check"]
+    main(asyncio.new_event_loop())
+
+    assert "Could not remove todo list" in caplog.text
+    mirror_coro.assert_awaited_once()
+
+
 @pytest.mark.parametrize("force_check", [False, True], ids=["resumed", "forced"])
 @pytest.mark.parametrize(
     "storage", ["filesystem", pytest.param("s3", marks=pytest.mark.s3)]
