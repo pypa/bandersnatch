@@ -280,3 +280,21 @@ packages =
 
     with pytest.raises(InvalidRequirement):
         bandersnatch.filter.LoadedFilters().filter_project_plugins()
+
+
+@pytest.mark.parametrize("plugin", ["blocklist_project", "blocklist_release"])
+def test__blocklist__rejects_lines_without_a_requirement(plugin: str) -> None:
+    # Skipping it would leave the project unblocked
+    mock_config(f"""\
+[plugins]
+enabled =
+    {plugin}
+[blocklist]
+packages =
+    - foo
+""")
+
+    filters = bandersnatch.filter.LoadedFilters()
+    with pytest.raises(InvalidRequirement):
+        filters.filter_project_plugins()
+        filters.filter_release_plugins()

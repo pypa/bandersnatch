@@ -49,7 +49,7 @@ class BlockListProject(FilterProjectPlugin):
             package_lines = lines.split("\n")
         except KeyError:
             package_lines = []
-        for package_line in requirement_lines(package_lines):
+        for package_line in requirement_lines(package_lines, strict=True):
             requirement = parse_requirement(package_line)
             if requirement.specifier:
                 continue
@@ -129,7 +129,7 @@ class BlockListRelease(FilterReleasePlugin):
             package_lines = lines.split("\n")
         except KeyError:
             package_lines = []
-        for package_line in requirement_lines(package_lines):
+        for package_line in requirement_lines(package_lines, strict=True):
             filtered_requirements.add(parse_requirement(package_line))
         return list(filtered_requirements)
 

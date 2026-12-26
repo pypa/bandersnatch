@@ -8,8 +8,8 @@ import bandersnatch.storage
 from bandersnatch.master import Master
 from bandersnatch.mirror import BandersnatchMirror
 from bandersnatch.package import Package
+from bandersnatch.requirements import parse_package_lines
 from bandersnatch.tests.mock_config import mock_config
-from bandersnatch_filter_plugins.allowlist_name import _parse_package_lines
 
 # AllowList Project
 
@@ -592,7 +592,7 @@ requirements =
 
 
 def test__allowlist_requirements__parses_hash_pinned_lines() -> None:
-    requirements = _parse_package_lines([
+    requirements = parse_package_lines([
         "foo==1.2.0 --hash=sha256:aaaa --hash=sha256:bbbb",
         "--hash=sha256:cccc",
         "bar==2.0.0",
@@ -602,7 +602,7 @@ def test__allowlist_requirements__parses_hash_pinned_lines() -> None:
 
 
 def test__allowlist_requirements__derives_names_from_urls_and_paths() -> None:
-    requirements = _parse_package_lines([
+    requirements = parse_package_lines([
         "https://example.com/foo-1.0.tar.gz",
         "./dist/bar-2.0-py3-none-any.whl",
         "file:///tmp/baz-3.0.tar.gz",
@@ -615,7 +615,7 @@ def test__allowlist_requirements__derives_names_from_urls_and_paths() -> None:
 def test__allowlist_requirements__skips_unparseable_urls(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    requirements = _parse_package_lines([
+    requirements = parse_package_lines([
         "https://example.com/download",
         "foo==1.0",
     ])
@@ -626,17 +626,17 @@ def test__allowlist_requirements__skips_unparseable_urls(
 
 def test__allowlist_requirements__still_rejects_malformed_requirements() -> None:
     with pytest.raises(InvalidRequirement):
-        _parse_package_lines(["foo=1.0", "bar==2.0"])
+        parse_package_lines(["foo=1.0", "bar==2.0"])
 
 
 def test__allowlist_requirements__comment_ending_in_backslash() -> None:
-    requirements = _parse_package_lines(["# C:\\mirror\\", "foo==1.2.0", "bar==2"])
+    requirements = parse_package_lines(["# C:\\mirror\\", "foo==1.2.0", "bar==2"])
 
     assert {r.name for r in requirements} == {"foo", "bar"}
 
 
 def test__allowlist_requirements__ignores_other_pip_options() -> None:
-    requirements = _parse_package_lines(
+    requirements = parse_package_lines(
         ['foo==1.2.0 ; python_version > "3.8" --config-settings "a=b"']
     )
 
@@ -683,3 +683,19 @@ requirements =
     pkg.filter_all_releases(mirror.filters.filter_release_plugins())
 
     assert {"1.2.0": {}} == pkg.releases
+
+
+@pytest.mark.parametrize("line", ["- foo", "--foo", "git+https://example.com/foo"])
+def test__allowlist_project__rejects_lines_without_a_requirement(line: str) -> None:
+    # Skipping it would leave the allowlist empty, which mirrors every project
+    mock_config(f"""\
+[plugins]
+enabled =
+    allowlist_project
+[allowlist]
+packages =
+    {line}
+""")
+
+    with pytest.raises(InvalidRequirement):
+        bandersnatch.filter.LoadedFilters().filter_project_plugins()
