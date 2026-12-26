@@ -41,7 +41,7 @@ This will mirror index files and package release files from PyPI and store the m
 
 Run `bandersnatch -c bandersnatch.conf mirror --dry-run` to see which files a sync would download. The log lists their mirror-relative paths grouped by project, followed by the project count, file count and estimated download size in bytes. Core metadata files count toward the file total, but PyPI does not publish their sizes. The summary reports how many files have unknown sizes. The estimate covers downloads, including replacements, and excludes generated indexes and local JSON files.
 
-The preview uses the configured filters, saved serial, pending todo list and file comparison method. It reads upstream index and project metadata and may read existing artifacts to check their hashes. A new mirror or a `--force-check` preview can therefore take time. The preview leaves mirror files, state and the configured `diff-file` untouched. To keep the manifest, redirect the log to a file.
+The preview uses the configured filters, saved serial, pending todo list and file comparison method. It reads upstream index and project metadata and may read existing artifacts to check their hashes. A `--force-check` preview ignores the saved serial and the todo list. A new mirror or a `--force-check` preview can therefore take time. The preview leaves mirror files, state and the configured `diff-file` untouched. To keep the manifest, redirect the log to a file.
 
 ### Alternative Download Source
 
@@ -441,7 +441,7 @@ Remove packages that no longer exist on PyPI from the `todo` list.
 :Required: no
 :Default: false
 
-An interrupted sync resumes from `todo` and does not read the changelog until that list is finished. A package deleted upstream raises `PackageNotFound` and, by default, stays in `todo`. If another package also fails (for example a stale serial), the sync is not marked successful, `todo` is kept, and later runs stay on that list.
+An interrupted sync resumes from `todo` and does not read the changelog until that list is finished, unless `--force-check` drops the list. A package deleted upstream raises `PackageNotFound` and, by default, stays in `todo`. If another package also fails (for example a stale serial), the sync is not marked successful, `todo` is kept, and later runs stay on that list.
 
 Set `cleanup_todo = true`, or pass `bandersnatch mirror --cleanup-todo`, to drop only those `PackageNotFound` names from `todo`. The default `false` keeps the current behavior. Stale serials and other errors stay on the list. This option does not delete release files, local blobs, or simple API pages already stored in the mirror. If rewriting `todo` fails, the sync is marked unsuccessful and the mirror continues with the remaining packages.
 

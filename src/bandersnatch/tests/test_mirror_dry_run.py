@@ -148,7 +148,8 @@ def test_preview_empty_mirror_and_missing_package(
 @pytest.mark.parametrize(
     ("generation", "todo", "force", "expected"),
     [
-        ("5", "34\nfrom-todo 33\n", True, "from-todo"),
+        ("5", "34\nfrom-todo 33\n", False, "from-todo"),
+        ("5", "34\nfrom-todo 33\n", True, "full"),
         ("5", "inconsistent\n", False, "incremental"),
         ("4", "34\nfrom-todo 33\n", False, "full"),
     ],
