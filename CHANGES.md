@@ -6,6 +6,7 @@
 
 ## Bug Fixes
 
+- The PEP 691 JSON simple page leaves out `requires-python` and `upload-time` for a release file whose metadata has no value. It used to write `null` or an empty string, and uv rejects the whole page if `upload-time` is either. `PR #2472`
 - `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #2468`
 - `bandersnatch sync` now exits with status 1 if a requested package fails to sync or does not exist on the master server. It used to exit with 0. `PR #2469`
 - Read `[blocklist] packages` like `[allowlist] packages`, so an inline comment (`foo  # note`) no longer raises `InvalidRequirement`, and decode UTF-16 requirements files for `project_requirements_pinned` as `project_requirements` does. `PR #2471`

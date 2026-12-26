@@ -185,3 +185,32 @@ simple{0}index.v1_html
 simple{0}index.v1_json""".format(sep) == utils.find(td_path)
         # Check format of JSON
         assert (simple_dir / "index.v1_json").open("r").read() == expected
+
+
+@pytest.mark.parametrize("value", [None, "", "missing"])
+def test_json_package_page_no_requires_python_or_upload_time(
+    value: str | None,
+) -> None:
+    from copy import deepcopy
+    from json import loads
+    from typing import Any
+
+    # PyPI's JSON API reports a file with no Requires-Python as null.
+    metadata: dict[str, Any] = deepcopy(SIXTYNINE_METADATA)
+    for release in metadata["releases"].values():
+        for release_file in release:
+            for key in ("requires_python", "upload_time_iso_8601"):
+                if value == "missing":
+                    del release_file[key]
+                else:
+                    release_file[key] = value
+    p = Package("69")
+    p._metadata = metadata
+
+    s = SimpleAPI(Storage(), SimpleFormat.JSON, [], "sha256", False, None)
+    files = {f["filename"]: f for f in loads(s.generate_json_simple_page(p))["files"]}
+    assert files
+    # Both keys are optional, and an empty upload-time is not a valid timestamp.
+    for name, page_file in files.items():
+        assert "requires-python" not in page_file, name
+        assert "upload-time" not in page_file, name
