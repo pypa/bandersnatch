@@ -17,11 +17,24 @@ class LatestReleaseFilter(FilterReleasePlugin):
     keep = 0  # by default, keep 'em all
     # by default, sort by parsed version string, time (of release) is the other option
     sort_by = "version"
+    keep_invalid_versions = False
 
     def initialize_plugin(self) -> None:
         """
         Initialize the plugin reading patterns from the config.
         """
+        try:
+            latest_config = self.configuration["latest_release"]
+            self.keep_invalid_versions = latest_config.getboolean(
+                "keep_invalid_versions", fallback=False
+            )
+        except (KeyError, ValueError):
+            self.keep_invalid_versions = False
+        logger.info(
+            "Initialized latest releases plugin with keep_invalid_versions=%s",
+            self.keep_invalid_versions,
+        )
+
         if self.keep:
             return
 
@@ -46,6 +59,10 @@ class LatestReleaseFilter(FilterReleasePlugin):
             logger.info(
                 f"Initialized latest releases plugin with sort_by={self.sort_by}"
             )
+            if self.keep_invalid_versions and self.sort_by == "time":
+                logger.warning(
+                    "keep_invalid_versions=true is ignored when sort_by=time"
+                )
         except KeyError:
             return
 
@@ -57,6 +74,12 @@ class LatestReleaseFilter(FilterReleasePlugin):
         info: dict = metadata["info"]
         releases: dict = metadata["releases"]
         version: str = metadata["version"]
+
+        if self.keep_invalid_versions and self.sort_by == "version":
+            try:
+                parse(version)
+            except InvalidVersion:
+                return True
 
         # Time sorting can keep every release once `keep` exceeds the list.
         # Version sorting cannot: a non-PEP 440 name still has to be left out.

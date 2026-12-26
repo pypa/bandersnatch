@@ -27,6 +27,8 @@ enabled =
 keep = 3
 """
 
+_KEEP_INVALID_CONFIG = _KEEP_2_CONFIG + "keep_invalid_versions = true\n"
+
 _NO_KEEP_CONFIG = """\
 [plugins]
 enabled =
@@ -169,6 +171,61 @@ def test_latest_releases_skip_invalid_versions() -> None:
     pkg.filter_all_releases(mirror.filters.filter_release_plugins())
 
     assert pkg.releases == {"1.1.1": {}, "2.0.0": {}}
+
+
+def test_latest_releases_keep_invalid_versions_when_enabled() -> None:
+    mock_config(_KEEP_INVALID_CONFIG)
+
+    mirror = BandersnatchMirror(Path("."), Master(url="https://foo.bar.com"))
+    pkg = Package("foo", 1)
+    pkg._metadata = {
+        "info": {"name": "foo", "version": "2.0.0"},
+        "releases": {"1.0.0": {}, "2013d": {}, "2.0.0": {}},
+    }
+
+    pkg.filter_all_releases(mirror.filters.filter_release_plugins())
+
+    assert pkg.releases == {"1.0.0": {}, "2013d": {}, "2.0.0": {}}
+
+
+def test_latest_releases_keep_invalid_versions_ignored_for_time_sort(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    mock_config(_KEEP_INVALID_CONFIG + "sort_by = time\n")
+
+    mirror = BandersnatchMirror(Path("."), Master(url="https://foo.bar.com"))
+    pkg = Package("foo", 1)
+    pkg._metadata = {
+        "info": {"name": "foo", "version": "2.0.0"},
+        "releases": {
+            "1.0.0": [{"upload_time_iso_8601": "2013-10-01T15:24:37Z"}],
+            "2013d": [{"upload_time_iso_8601": "2014-10-01T15:24:37Z"}],
+            "2.0.0": [{"upload_time_iso_8601": "2018-10-01T15:24:37Z"}],
+        },
+    }
+
+    pkg.filter_all_releases(mirror.filters.filter_release_plugins())
+
+    assert pkg.releases == {
+        "2013d": pkg._metadata["releases"]["2013d"],
+        "2.0.0": pkg._metadata["releases"]["2.0.0"],
+    }
+    assert "keep_invalid_versions=true is ignored when sort_by=time" in caplog.text
+
+
+def test_latest_releases_invalid_keep_option_defaults_off() -> None:
+    mock_config(_KEEP_2_CONFIG + "keep_invalid_versions = maybe\n")
+
+    mirror = BandersnatchMirror(Path("."), Master(url="https://foo.bar.com"))
+    pkg = Package("foo", 1)
+    pkg._metadata = {
+        "info": {"name": "foo", "version": "2.0.0"},
+        "releases": {"1.0.0": {}, "2013d": {}, "2.0.0": {}},
+    }
+
+    pkg.filter_all_releases(mirror.filters.filter_release_plugins())
+
+    assert pkg.releases == {"1.0.0": {}, "2.0.0": {}}
 
 
 def test_latest_releases_keep_invalid_current_version() -> None:

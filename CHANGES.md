@@ -1,5 +1,9 @@
 # Unreleased
 
+## New Features
+
+- The `latest_release` filter can optionally keep non-PEP 440 release names with `keep_invalid_versions = true` when sorting by version. `PR #2470`
+
 ## Bug Fixes
 
 - `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #2468`

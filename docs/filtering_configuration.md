@@ -529,12 +529,15 @@ enabled =
 [latest_release]
 keep = 3
 sort_by = [version|time]
+keep_invalid_versions = false
 ```
 
 By default, the plugin does not filter out any release. You have to add the `keep` setting.
 The default is to sort by `version` number (parsed according to semantic versioning).
 As an alternative, `time` can be used to sort releases chronologically by upload time and select the last `keep` ones.
 When sorting by `version`, names are ordered with `packaging.version`. A name that is not valid under PEP 440 cannot be ordered, and parsing it raises `InvalidVersion`, which used to stop the whole project from being mirrored. The plugin logs that name at debug level and leaves it out, including when the project has fewer releases than `keep`. The project's current version is always kept.
+
+Set `keep_invalid_versions = true` with `sort_by = version` to keep non-PEP 440 release names in addition to the selected latest versions. The option is ignored when sorting by upload `time`.
 
 You should be aware that it can break requirements. Prereleases are also kept.
 
