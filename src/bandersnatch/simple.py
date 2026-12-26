@@ -227,21 +227,23 @@ class SimpleAPI:
 
         # Add release files into the JSON dict
         for r in release_files:
-            # PyPI's JSON API reports a file with no Requires-Python or upload time as
-            # null, while PEP 691 has requires-python and upload-time as strings (and
-            # omits them when the file has no value). A null would hand a client a JSON
-            # null where the spec promises a string, so write the empty string instead.
             file_json: dict[str, Any] = {
                 "filename": r["filename"],
                 "hashes": {
                     self.digest_name: r["digests"][self.digest_name],
                 },
-                "requires-python": r.get("requires_python") or "",
+                "requires-python": r.get("requires_python"),
                 "size": r["size"],
-                "upload-time": r.get("upload_time_iso_8601") or "",
+                "upload-time": r.get("upload_time_iso_8601"),
                 "url": self._file_url_to_local_url(r["url"]),
                 "yanked": r.get("yanked", False),
             }
+            # Both keys are optional strings (PEP 691, PEP 700), so leave them out
+            # without a value. uv rejects the whole page if upload-time is null or
+            # empty, as neither is a timestamp.
+            for key in ("requires-python", "upload-time"):
+                if not file_json[key]:
+                    del file_json[key]
             # PEP 714 only emits the core-metadata key - never the
             # legacy dist-info-metadata key which older pip mis-parses
             if self.core_metadata:
