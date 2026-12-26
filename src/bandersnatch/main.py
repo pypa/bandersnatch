@@ -72,7 +72,7 @@ def _mirror_parser(subparsers: argparse._SubParsersAction) -> None:
         default=False,
         help=(
             "Force bandersnatch to reset the PyPI serial (set the status file to 0) "
-            + "to perform a full sync"
+            + "and drop the todo list of an unfinished sync to perform a full sync"
         ),
     )
     m.add_argument(
@@ -199,9 +199,17 @@ async def async_main(args: argparse.Namespace, config: ConfigParser) -> int:
                 )
             )
         )
-        status_file = (
-            storage_plugin.PATH_BACKEND(config.get("mirror", "directory")) / "status"
-        )
+        mirror_dir = storage_plugin.PATH_BACKEND(config.get("mirror", "directory"))
+        todo_file = mirror_dir / "todo"
+        if storage_plugin.exists(todo_file):
+            try:
+                # A todo list left by an earlier run would be resumed instead
+                # of checking all packages.
+                storage_plugin.delete_file(todo_file)
+                logger.info("Removed the todo list of an unfinished sync")
+            except OSError as e:
+                logger.error(f"Could not remove todo list ({todo_file}): {e}")
+        status_file = mirror_dir / "status"
         if storage_plugin.exists(status_file):
             try:
                 # Reset the serial to 0 via the storage backend so a full sync
