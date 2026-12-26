@@ -1,6 +1,5 @@
 import logging
 from collections.abc import Iterable, Iterator
-from itertools import takewhile
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
@@ -19,6 +18,7 @@ from packaging.utils import (
 from packaging.version import InvalidVersion, Version
 
 from bandersnatch.filter import FilterProjectPlugin, FilterReleasePlugin
+from bandersnatch.requirements import parse_requirement, requirement_lines
 from bandersnatch.resolver import AllowlistExpansion, expand_allowlist
 
 from .encoding import auto_decode
@@ -78,16 +78,12 @@ class AllowListProject(FilterProjectPlugin):
         # configuration contains a PEP440 specifier it will be processed by the
         # allowlist release filter.  So we need to remove any packages that
         # are not applicable for this plugin.
-        unfiltered_packages: set[str] = set()
-        for package_line in _allowlist_package_lines(self.configuration):
-            package_line = package_line.strip()
-            if not package_line or package_line.startswith("#"):
-                continue
-            package_line, *_ = package_line.split("#", maxsplit=1)
-            unfiltered_packages.add(
-                canonicalize_name(Requirement(package_line.strip()).name)
+        return list({
+            requirement.name
+            for requirement in _parse_package_lines(
+                _allowlist_package_lines(self.configuration)
             )
-        return list(unfiltered_packages)
+        })
 
     def filter(self, metadata: dict) -> bool:
         return not self.check_match(name=metadata["info"]["name"])
@@ -153,21 +149,6 @@ def get_requirement_files(allowlist: "SectionProxy") -> Iterator[Path]:
             yield requirements_path / requirement
 
 
-def _logical_lines(lines: Iterable[str]) -> Iterator[str]:
-    """Join lines continued with a trailing backslash"""
-    pending = ""
-    for line in lines:
-        line = line.strip()
-        if line.startswith("#"):
-            line = ""  # a comment ends a continuation, as in pip
-        if line.endswith("\\"):
-            pending += line.rstrip("\\") + " "
-            continue
-        yield pending + line
-        pending = ""
-    yield pending
-
-
 def _requirement_from_url(package_line: str) -> Requirement | None:
     """Derive the project name from a bare URL or local path.
 
@@ -185,28 +166,21 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
             name, _, _, _ = parse_wheel_filename(filename)
         except InvalidWheelFilename:
             return None
-    return Requirement(name)
+    return parse_requirement(name)
 
 
-def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
+def _parse_package_lines(package_lines: Iterable[str]) -> set[Requirement]:
     """Parse requirements file lines
 
-    Ignores comments, pip option lines and the options after a requirement,
-    such as the --hash options pip-compile --generate-hashes writes
+    Ignores comments and pip options, see requirement_lines
     """
     filtered_requirements: set[Requirement] = set()
-    for line in _logical_lines(package_lines):
-        line, *_ = line.split("#", maxsplit=1)
-        # As pip does, everything from the first option on isn't the requirement
-        words = takewhile(lambda word: not word.startswith("-"), line.split())
-        package_line = " ".join(words)
-        if not package_line:
-            continue
+    for package_line in requirement_lines(package_lines):
         try:
-            requirement = Requirement(package_line)
+            requirement = parse_requirement(package_line)
         except InvalidRequirement:
-            requirement = _requirement_from_url(package_line)
-            if requirement is None:
+            url_requirement = _requirement_from_url(package_line)
+            if url_requirement is None:
                 # Only URLs and paths are skipped. Anything else is a mistake, and
                 # dropping it would quietly leave a package out of the mirror.
                 if "/" not in package_line and "\\" not in package_line:
@@ -216,7 +190,7 @@ def _parse_package_lines(package_lines: list[str]) -> set[Requirement]:
                     package_line,
                 )
                 continue
-        requirement.name = canonicalize_name(requirement.name)
+            requirement = url_requirement
         filtered_requirements.add(requirement)
     return filtered_requirements
 
@@ -243,12 +217,10 @@ class AllowListRequirements(AllowListProject):
 def _requirements_by_file(config: "ConfigParser") -> list[set[Requirement]]:
     if not config.has_section("allowlist"):
         return []
-    requirements = []
-    for filepath in get_requirement_files(config["allowlist"]):
-        with open(filepath, "rb") as req_fh:
-            content = auto_decode(req_fh.read())
-            requirements.append(_parse_package_lines(content.splitlines()))
-    return requirements
+    return [
+        _parse_package_lines(auto_decode(filepath.read_bytes()).splitlines())
+        for filepath in get_requirement_files(config["allowlist"])
+    ]
 
 
 class AllowListRelease(FilterReleasePlugin):
@@ -388,13 +360,8 @@ class AllowListRequirementsPinned(AllowListRelease):
         list of packaging.requirements.Requirement
             For all PEP440 package specifiers
         """
-        filtered_requirements: set[Requirement] = set()
-
-        try:
-            filepaths = get_requirement_files(self.allowlist)
-        except KeyError:
-            return []
-        for filepath in filepaths:
-            with open(filepath) as req_fh:
-                filtered_requirements |= _parse_package_lines(req_fh.readlines())
-        return list(filtered_requirements)
+        return list({
+            req
+            for requirements in _requirements_by_file(self.configuration)
+            for req in requirements
+        })

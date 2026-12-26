@@ -572,6 +572,25 @@ requirements =
     assert {"foo": ""} == mirror.packages_to_sync
 
 
+def test__allowlist_requirements_pinned__utf16__encoding(tmp_path: Path) -> None:
+    absolute_file_path = tmp_path / "requirements.txt"
+    absolute_file_path.write_text("foo==1.2.0\n", encoding="UTF-16")
+
+    mock_config(f"""\
+[plugins]
+enabled =
+    project_requirements_pinned
+[allowlist]
+requirements =
+    {absolute_file_path}
+""")
+
+    (plugin,) = bandersnatch.filter.LoadedFilters().filter_release_plugins()
+    info = {"name": "foo"}
+    assert plugin.filter({"info": info, "version": "1.2.0"})
+    assert not plugin.filter({"info": info, "version": "1.2.1"})
+
+
 def test__allowlist_requirements__parses_hash_pinned_lines() -> None:
     requirements = _parse_package_lines([
         "foo==1.2.0 --hash=sha256:aaaa --hash=sha256:bbbb",

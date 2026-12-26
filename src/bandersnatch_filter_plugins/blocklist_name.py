@@ -6,6 +6,11 @@ from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from bandersnatch.filter import FilterProjectPlugin, FilterReleasePlugin
+from bandersnatch.requirements import (
+    names_whole_project,
+    parse_requirement,
+    requirement_lines,
+)
 
 logger = logging.getLogger("bandersnatch")
 
@@ -44,21 +49,18 @@ class BlockListProject(FilterProjectPlugin):
             package_lines = lines.split("\n")
         except KeyError:
             package_lines = []
-        for package_line in package_lines:
-            package_line = package_line.strip()
-            if not package_line or package_line.startswith("#"):
+        for package_line in requirement_lines(package_lines):
+            requirement = parse_requirement(package_line)
+            if requirement.specifier:
                 continue
-            package_requirement = Requirement(package_line)
-            if package_requirement.specifier:
-                continue
-            if package_requirement.name != package_line:
+            if not names_whole_project(requirement):
                 logger.debug(
                     "Package line %r does not match requirement name %r",
                     package_line,
-                    package_requirement.name,
+                    requirement.name,
                 )
                 continue
-            filtered_packages.add(canonicalize_name(package_requirement.name))
+            filtered_packages.add(requirement.name)
         logger.debug("Project blocklist is %r", list(filtered_packages))
         return list(filtered_packages)
 
@@ -127,13 +129,8 @@ class BlockListRelease(FilterReleasePlugin):
             package_lines = lines.split("\n")
         except KeyError:
             package_lines = []
-        for package_line in package_lines:
-            package_line = package_line.strip()
-            if not package_line or package_line.startswith("#"):
-                continue
-            requirement = Requirement(package_line)
-            requirement.name = canonicalize_name(requirement.name)
-            filtered_requirements.add(requirement)
+        for package_line in requirement_lines(package_lines):
+            filtered_requirements.add(parse_requirement(package_line))
         return list(filtered_requirements)
 
     def filter(self, metadata: dict) -> bool:
