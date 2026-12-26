@@ -157,11 +157,11 @@ sets of projects.
 To preview pending downloads without changing the mirror, run
 `bandersnatch mirror --force-check --dry-run` (available since 8.3.0).
 The preview checks the full upstream project list with your configured
-filters, which can be expensive. If a `todo` list exists, it takes precedence
-even with `--force-check`. Run `bandersnatch mirror` to finish that work
-before previewing the full list.
+filters, which can be expensive.
 
 Run `bandersnatch mirror --force-check` for a full sync, which can take hours.
+It drops the `todo` list of an unfinished sync. To resume a full sync that was
+interrupted, run `bandersnatch mirror` without `--force-check`.
 To repair a known project such as Poetry, run `bandersnatch sync poetry`. The
 exit status is 1 if a requested package fails to sync or does not exist.
 

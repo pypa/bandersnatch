@@ -258,6 +258,53 @@ def test_main_force_check_no_status_file(
     mirror_coro.assert_awaited_once()
 
 
+@pytest.mark.parametrize("force_check", [False, True], ids=["resumed", "forced"])
+@pytest.mark.parametrize(
+    "storage", ["filesystem", pytest.param("s3", marks=pytest.mark.s3)]
+)
+def test_mirror_with_unfinished_todo(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: "MockerFixture",
+    package_json: dict[str, Any],
+    storage: str,
+    force_check: bool,
+) -> None:
+    root = tmp_path / "mirror"
+    if storage == "s3":
+        root = request.getfixturevalue("s3_mock")
+    else:
+        root.mkdir()
+    request.getfixturevalue("reset_storage_plugins")
+    config_path = tmp_path / "bandersnatch.conf"
+    config_path.write_text(
+        f"[mirror]\ndirectory = {root}\nstorage-backend = {storage}\n"
+        "release-files = false\n[s3]\nregion_name = us-east-1\n"
+    )
+    (root / "generation").write_text("5")
+    (root / "status").write_text("32")
+    (root / "todo").write_text("34\nfrom-todo 33")
+    mocker.patch(
+        "bandersnatch.master.Master.all_packages",
+        return_value={"foo": 40, "from-todo": 33},
+    )
+    metadata = mocker.patch(
+        "bandersnatch.master.Master.get_package_metadata", return_value=package_json
+    )
+    argv = ["bandersnatch", "-c", str(config_path), "mirror"]
+    if force_check:
+        argv.append("--force-check")
+    monkeypatch.setattr(sys, "argv", argv)
+
+    assert main() == 0
+
+    synced = {call.args[0] for call in metadata.await_args_list}
+    assert synced == ({"foo", "from-todo"} if force_check else {"from-todo"})
+    assert (root / "status").read_text() == ("40" if force_check else "34")
+    assert not (root / "todo").exists()
+
+
 @pytest.mark.s3
 @pytest.mark.parametrize("force_check", [False, True], ids=["incremental", "forced"])
 def test_mirror_uses_s3_serial(

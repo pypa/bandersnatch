@@ -341,7 +341,7 @@ class BandersnatchMirror(Mirror):
             core_metadata=core_metadata_save,
         )
         self.preview = preview
-        self._resume_todo = True
+        self._resume_todo = preview is None or not preview.force_check
         if preview is None:
             self._bootstrap(flock_timeout)
         else:
@@ -899,7 +899,7 @@ class BandersnatchMirror(Mirror):
                 self.generationfile, mode="w", encoding="ascii"
             ) as f:
                 f.write(str(CURRENT_GENERATION))
-        elif not self._resume_todo or self.preview.force_check:
+        elif not self._resume_todo:
             return
         # Now, actually proceed towards using the status files.
         if not self.statusfile.exists():
