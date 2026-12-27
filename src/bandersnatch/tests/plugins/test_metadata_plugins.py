@@ -14,6 +14,7 @@ from bandersnatch_filter_plugins.metadata_filter import (
     RegexProjectMetadataFilter,
     RegexReleaseFileMetadataFilter,
     SizeProjectMetadataFilter,
+    VersionRangeReleaseFileMetadataFilter,
     VersionsCountProjectMetadataFilter,
 )
 
@@ -613,3 +614,61 @@ enabled =
     pkg = Package("foo", 1)
     pkg._metadata = {"info": {"name": "foo", "keywords": keywords}, "releases": {}}
     assert pkg.filter_metadata(plugins) is kept
+
+
+@pytest.fixture
+def reset_version_range_filter() -> Iterator[None]:
+    cls = VersionRangeReleaseFileMetadataFilter
+    cls.specifiers = {}
+    cls.initialized = False
+    yield
+    cls.specifiers = {}
+    cls.initialized = False
+
+
+@pytest.mark.parametrize(
+    ("tag", "requires_python", "kept"),
+    [
+        ("any", ">=3.8", True),
+        ("any", "<3", False),
+        ("any", None, True),
+        ("not-null", None, False),
+        ("any", "", True),
+        ("not-null", "", False),
+        # Invalid, but in old releases on PyPI. pip ignores them too.
+        ("any", ">=3.6.*", True),
+        ("any", ">=2.7,!=3.0*", True),
+    ],
+)
+def test__version_range_release_file__requires_python(
+    reset_version_range_filter: None,
+    caplog: pytest.LogCaptureFixture,
+    tag: str,
+    requires_python: str | None,
+    kept: bool,
+) -> None:
+    mock_config(f"""\
+[plugins]
+enabled =
+    version_range_release_file_metadata
+
+[version_range_release_file_metadata]
+{tag}:release_file.requires_python = 3.12
+""")
+    plugins = bandersnatch.filter.LoadedFilters().filter_release_file_plugins()
+    pkg = _release_files("foo-1.0.tar.gz", "foo-1.0.zip")
+    old, new = pkg.releases["1.0"]
+    old["requires_python"] = requires_python
+    new["requires_python"] = ">=3.9"
+
+    pkg.filter_all_releases_files(plugins)
+
+    assert pkg.releases["1.0"] == ([old, new] if kept else [new])
+    ignored = [m for m in caplog.messages if m.startswith("Ignoring invalid")]
+    if requires_python in (">=3.6.*", ">=2.7,!=3.0*"):
+        assert ignored == [
+            f"Ignoring invalid {tag}:release_file.requires_python="
+            f"'{requires_python}' for foo-1.0.tar.gz"
+        ]
+    else:
+        assert ignored == []
