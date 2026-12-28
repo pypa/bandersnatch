@@ -4,7 +4,7 @@ from configparser import SectionProxy
 from typing import Any
 
 from humanfriendly import InvalidSize, parse_size
-from packaging.specifiers import SpecifierSet
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import parse
 
 from bandersnatch_filter_plugins.allowlist_name import AllowListProject
@@ -442,12 +442,21 @@ class VersionRangeFilter(Filter):
         node = self._find_element_by_dotted_path(path, metadata)
 
         # Check for null matching
-        if nulls_match and not node:
-            return True
+        if not node:
+            return nulls_match
 
         # Check if SpeciferSet matches target versions
         # TODO: Figure out proper intersection of SpecifierSets
-        ospecs: SpecifierSet = SpecifierSet(node)
+        try:
+            ospecs: SpecifierSet = SpecifierSet(node)
+        except InvalidSpecifier:
+            # Old releases can have an invalid value, e.g. `>=3.6.*`.
+            # Ignore it, as pip does, and keep the item.
+            name = self._find_element_by_dotted_path(
+                "release_file.filename", metadata
+            ) or self._find_element_by_dotted_path("info.name", metadata)
+            logger.debug(f"Ignoring invalid {key}='{node}' for {name}")
+            return True
         ispecs = self.specifiers[key]
         if any(ospecs.contains(ispec, prereleases=True) for ispec in ispecs):
             return True

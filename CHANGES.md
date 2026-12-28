@@ -14,6 +14,7 @@
 - Leaving out the command (`mirror`, `sync`, `verify` or `delete`) after an option, such as `bandersnatch --debug`, now ends with a usage error and status 2. It used to raise `AttributeError`. `PR #2482`
 - Read `[blocklist] packages` like `[allowlist] packages`, so an inline comment (`foo  # note`) no longer raises `InvalidRequirement`, and decode UTF-16 requirements files for `project_requirements_pinned` as `project_requirements` does. `PR #2471`
 - `mirror --force-check` now checks all packages when an earlier sync left a `todo` list. It used to sync only the packages on that list, also with `--dry-run`. `PR #2473`
+- The `version_range_release_file_metadata` filter keeps a release file with an invalid `requires_python`, such as `>=3.6.*`, as pip does, and `not-null:` drops a file without a value. Both used to raise an error that was not logged, so the whole package was skipped and later `mirror` runs only retried that package. `PR #2479`
 
 ## CI / test
 
