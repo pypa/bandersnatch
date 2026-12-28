@@ -1,3 +1,4 @@
+import json
 import logging
 import re
 from configparser import SectionProxy
@@ -149,7 +150,10 @@ class RegexFilter(Filter):
             results.append(any(self._pattern_matches(pattern, v) for v in values))
         return all(results)
 
-    def _pattern_matches(self, pattern: re.Pattern[str], value: str) -> bool:
+    def _pattern_matches(self, pattern: re.Pattern[str], value: Any) -> bool:
+        if not isinstance(value, str):
+            # E.g. size, yanked and last_serial. Match them as written in JSON.
+            value = json.dumps(value, ensure_ascii=False)
         if self.search:
             return pattern.search(value) is not None
         return pattern.match(value) is not None

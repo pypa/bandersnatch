@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- `regex_project_metadata` and `regex_release_file_metadata` can match values that are not strings, such as `yanked`, `size` and `last_serial`. They are matched as written in JSON, so `none:release_file.yanked = true` drops yanked files. Such a pattern used to raise an error that was not logged, so the whole package was skipped. `PR #NNNN`
+
 # 8.6.0
 
 ## New Features

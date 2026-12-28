@@ -385,6 +385,8 @@ Patterns use `re.match` and are anchored at the start of the value. Set `search 
 
 All metadata provided by json is available, including `info`, `last_serial`, `releases`, etc. headings.
 
+Values that are not strings are matched as they are written in JSON, such as `true` for a yanked release file. This also applies to release file regex matching.
+
 ### Release File Regex Matching
 
 Filter release files to be downloaded for projects based on regex matches against the stored metadata entries for each release file.
