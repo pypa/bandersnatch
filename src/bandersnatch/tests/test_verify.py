@@ -10,6 +10,7 @@ import threading
 import unittest.mock as mock
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 from shutil import rmtree
 from tempfile import gettempdir
@@ -2159,6 +2160,40 @@ packages =
         assert pkg.name == "foo"
     finally:
         mock_config("")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stop_on_error", [False, True])
+async def test_load_package_logs_failed_json_update(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, stop_on_error: bool
+) -> None:
+    """A ValueError, such as an untrusted TLS certificate, must not be ignored."""
+    json_path = tmp_path / "web" / "json" / "foo"
+    json_path.parent.mkdir(parents=True)
+    json_path.write_text('{"info": {"name": "foo"}, "releases": {}}')
+
+    class UpdateArgs:
+        dry_run = False
+        json_update = True
+        delete = False
+
+    master = Master("https://unittest.org")
+    with mock.patch.object(
+        master, "get_package_metadata", AsyncMock(side_effect=ValueError("broken foo"))
+    ):
+        with pytest.raises(SystemExit) if stop_on_error else nullcontext():
+            pkg = await load_package(
+                master,
+                _make_fs_storage(tmp_path),
+                "foo",
+                tmp_path,
+                UpdateArgs(),  # type: ignore[arg-type]
+                stop_on_error=stop_on_error,
+            )
+            assert pkg is not None  # from the saved JSON
+
+    assert "Error syncing package: foo" in caplog.text
+    assert "ValueError: broken foo" in caplog.text
 
 
 if __name__ == "__main__":
