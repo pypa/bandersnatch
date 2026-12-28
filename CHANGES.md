@@ -12,6 +12,10 @@
 - Read `[blocklist] packages` like `[allowlist] packages`, so an inline comment (`foo  # note`) no longer raises `InvalidRequirement`, and decode UTF-16 requirements files for `project_requirements_pinned` as `project_requirements` does. `PR #2471`
 - `mirror --force-check` now checks all packages when an earlier sync left a `todo` list. It used to sync only the packages on that list, also with `--dry-run`. `PR #2473`
 
+## Documentation
+
+- Explain how `size_project_metadata` counts release files and how to enforce the size limit on a list of projects. `PR #2474`
+
 # 8.5.0
 
 ## Changed behavior

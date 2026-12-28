@@ -543,14 +543,10 @@ You should be aware that it can break requirements. Prereleases are also kept.
 
 ## Block projects above a specified size threshold
 
-There is an increasing number of projects that consume a large amount of space.
-At the time of writing (Jan 2021) the [stats](https://pypi.org/stats/) shows some
-of the top projects consume over 100GB each, and the top 100 projects all consume
-more than 8GB each.
-
-If your usecase for a PyPI mirror is to have the diversity of packages but you
-have storage constraints, it may be preferable to block large packages. This
-can be done with the `size_project_metadata` plugin.
+Use `size_project_metadata` to skip [large projects](https://pypi.org/stats/).
+It adds up the sizes of all files across all releases of each project.
+This includes files that `latest_release` or `exclude_platform` would filter
+out later.
 
 ```ini
 [plugins]
@@ -561,14 +557,13 @@ enabled =
 max_package_size = 1G
 ```
 
-This will block the download of any project whose total size exceeds 1GB. (The
-value of `max_package_size` can be either an integer number of bytes or a human-
-readable value as shown.)
+Set `max_package_size` to a number of bytes or a value such as `1G` (1 GiB).
+A project totaling exactly 1 GiB passes this filter. A project with two
+600 MiB releases exceeds the limit, so bandersnatch skips the entire project.
 
-It can be combined with an allowlist to overrule the size limit for large projects
-you are actually interested in and want make exceptions for. The following has the
-logic of including all projects where the size is \<1GB *or* the name is
-[numpy](https://pypi.org/project/numpy/).
+Projects listed in `[allowlist] packages` bypass the size limit. In this
+example, [numpy](https://pypi.org/project/numpy/) passes regardless of size.
+Other projects must total at most 1 GiB.
 
 ```ini
 [plugins]
@@ -583,21 +578,25 @@ packages =
 max_package_size = 1G
 ```
 
-If the allowlist_project is also enabled, then the filter becomes a logical
-and, e.g. the following will include all projects where the size is \<1GB *and* the
-name appears in the allowlist:
+Adding `allowlist_project` to the example above would restrict the mirror to
+`numpy`, which would still bypass the size limit.
+
+To apply the limit to a list of projects, use `project_requirements` and
+leave out `[allowlist] packages`. Put `numpy`, `scapy` and `flask` on separate
+lines in `projects.txt` in the directory where you run `bandersnatch mirror`.
+This configuration includes only projects in that file totaling at most 1 GiB
+each.
 
 ```ini
 [plugins]
 enabled =
     size_project_metadata
-    allowlist_project
+    project_requirements
 
 [allowlist]
-packages =
-    numpy
-    scapy
-    flask
+requirements_path = .
+requirements =
+    projects.txt
 
 [size_project_metadata]
 max_package_size = 1G
@@ -629,5 +628,5 @@ This will block the download of any project that has fewer than 3 versions or mo
 
 Just like the `size_project_metadata` plugin:
 
-- It can be combined with an `allowlist` (to allow/bypass specific packages as exceptions) or with `allowlist_project` (acting as a logical AND).
+- Projects listed in `[allowlist] packages` bypass the version count limits even when `allowlist_project` is enabled.
 - Since version counts naturally grow over time, a package can cross the `max_versions` limit and stop updating, or a blocked package can cross the `min_versions` limit when new versions are uploaded. The operator can then add exception rules, run `bandersnatch mirror --force-check`, or prune the package from the mirror (using `bandersnatch delete <package_name>`).
