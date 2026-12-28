@@ -543,7 +543,9 @@ You should be aware that it can break requirements. Prereleases are also kept.
 
 ## Block projects above a specified size threshold
 
-Use `size_project_metadata` to skip [large projects](https://pypi.org/stats/).
+Some projects take up a lot of space: the [PyPI stats](https://pypi.org/stats/)
+show the largest using over 100 GB each. If you want a wide range of projects
+but have limited storage, use `size_project_metadata` to skip large projects.
 It adds up the sizes of all files across all releases of each project.
 This includes files that `latest_release` or `exclude_platform` would filter
 out later.
@@ -583,9 +585,9 @@ Adding `allowlist_project` to the example above would restrict the mirror to
 
 To apply the limit to a list of projects, use `project_requirements` and
 leave out `[allowlist] packages`. Put `numpy`, `scapy` and `flask` on separate
-lines in `projects.txt` in the directory where you run `bandersnatch mirror`.
-This configuration includes only projects in that file totaling at most 1 GiB
-each.
+lines in `/etc/bandersnatch/projects.txt`. (A relative `requirements_path` is
+resolved from the directory you run `bandersnatch mirror` in.) This
+configuration includes only projects in that file totaling at most 1 GiB each.
 
 ```ini
 [plugins]
@@ -594,7 +596,7 @@ enabled =
     project_requirements
 
 [allowlist]
-requirements_path = .
+requirements_path = /etc/bandersnatch
 requirements =
     projects.txt
 
