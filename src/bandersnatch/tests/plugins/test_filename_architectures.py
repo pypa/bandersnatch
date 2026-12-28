@@ -7,6 +7,7 @@ from bandersnatch_filter_plugins import filename_name
 @pytest.fixture(autouse=True)
 def reset_platform_filter() -> None:
     filename_name.ExcludePlatformFilter._patterns = []
+    filename_name.ExcludePlatformFilter._python_patterns = []
     filename_name.ExcludePlatformFilter._packagetypes = []
     filename_name.ExcludePlatformFilter._architectures_excluded = []
 

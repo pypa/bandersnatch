@@ -1744,6 +1744,7 @@ async def test_verify_producer_applies_all_filters_and_loads_once(
     from bandersnatch_filter_plugins import filename_name
 
     monkeypatch.setattr(filename_name.ExcludePlatformFilter, "_patterns", [])
+    monkeypatch.setattr(filename_name.ExcludePlatformFilter, "_python_patterns", [])
     monkeypatch.setattr(filename_name.ExcludePlatformFilter, "_packagetypes", [])
     monkeypatch.setattr(
         filename_name.ExcludePlatformFilter, "_architectures_excluded", []

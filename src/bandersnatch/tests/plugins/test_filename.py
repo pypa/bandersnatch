@@ -13,6 +13,7 @@ from bandersnatch_filter_plugins import filename_name
 @pytest.fixture(autouse=True)
 def reset_platform_filter() -> None:
     filename_name.ExcludePlatformFilter._patterns = []
+    filename_name.ExcludePlatformFilter._python_patterns = []
     filename_name.ExcludePlatformFilter._packagetypes = []
     filename_name.ExcludePlatformFilter._architectures_excluded = []
 
@@ -246,3 +247,34 @@ def test_exclude_linux_platform_tags() -> None:
     rv = pkg.releases.values()
     assert sum(f["flag"] == "KEEP" for r in rv for f in r) == keep_count
     assert sum(f["flag"] == "DROP" for r in rv for f in r) == 0
+
+
+@pytest.mark.parametrize(
+    ("platforms", "filename", "excluded"),
+    [
+        # Stable ABI wheels also run on every later CPython
+        ("py3.7", "foobar-1.0-cp37-abi3-manylinux_2_28_x86_64.whl", False),
+        ("py3.14", "foobar-1.0-cp314-abi3t-manylinux_2_28_x86_64.whl", False),
+        ("py3.7", "foobar-1.0-cp37-cp37m-manylinux_2_17_x86_64.whl", True),
+        # Platform and architecture exclusions still apply to them
+        ("py3.7 windows", "foobar-1.0-cp37-abi3-win_amd64.whl", True),
+        ("py3.7 aarch64", "foobar-1.0-cp37-abi3-manylinux_2_28_aarch64.whl", True),
+        # Universal wheels run on Python 2 and 3
+        ("py2", "foobar-1.0-py2.py3-none-any.whl", False),
+        ("py3", "foobar-1.0-py2.py3-none-any.whl", False),
+        ("py2 py3", "foobar-1.0-py2.py3-none-any.whl", True),
+        ("py2", "foobar-1.0-py2-none-any.whl", True),
+        ("py2", "foobar-1.0-py2.7.egg", True),
+    ],
+)
+def test_exclude_python_version_keeps_wheels_for_other_versions(
+    platforms: str, filename: str, excluded: bool
+) -> None:
+    mock_config(
+        "[plugins]\nenabled = exclude_platform\n"
+        f"[blocklist]\nplatforms = {platforms}\n"
+    )
+    plugin = filename_name.ExcludePlatformFilter()
+    release_file = {"packagetype": "bdist_wheel", "filename": filename}
+
+    assert plugin.filter({"release_file": release_file}) is not excluded

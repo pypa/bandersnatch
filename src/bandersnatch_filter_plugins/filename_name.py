@@ -17,6 +17,7 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
     name = "exclude_platform"
 
     _patterns: list[str] = []
+    _python_patterns: list[str] = []
     _packagetypes: list[str] = []
     _architectures_excluded: list[str] = []
 
@@ -99,7 +100,12 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
         """
         Initialize the plugin reading patterns from the config.
         """
-        if self._patterns or self._packagetypes or self._architectures_excluded:
+        if (
+            self._patterns
+            or self._python_patterns
+            or self._packagetypes
+            or self._architectures_excluded
+        ):
             logger.debug(
                 "Skipping initialization of Exclude Platform plugin. "
                 + "Already initialized"
@@ -136,7 +142,7 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
 
             elif lplatform in self._pythonversions:
                 lversion = lplatform
-                self._patterns.extend(parse_version(lversion))
+                self._python_patterns.extend(parse_version(lversion))
 
             # check for platform specific architectures
             elif lplatform in self._architectures:
@@ -149,7 +155,8 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
                 self._patterns.extend([lplatform])
 
         logger.info(
-            f"Initialized {self.name} plugin with {self._patterns!r}"
+            f"Initialized {self.name} plugin with "
+            + f"{self._patterns + self._python_patterns!r}"
             + (
                 f" and architectures {self._architectures_excluded!r}"
                 if self._architectures_excluded
@@ -193,9 +200,31 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
             if i in fn:
                 return True
 
+        excluded_python = any(i in fn for i in self._python_patterns)
+        if excluded_python and not self._runs_on_other_pythons(fn):
+            return True
+
         return any(
             self._matches_architecture(fn, arch)
             for arch in self._architectures_excluded
+        )
+
+    def _runs_on_other_pythons(self, filename: str) -> bool:
+        """
+        Check whether a wheel for an excluded Python also runs on another one.
+
+        A stable ABI wheel is tagged with the oldest CPython it supports, so
+        ``cp37-abi3`` also runs on every later version. ``py2.py3`` wheels run
+        on both. Other binary files are built for a single Python version.
+        """
+        try:
+            _, _, _, tags = parse_wheel_filename(filename)
+        except InvalidWheelFilename:
+            return False
+        return any(
+            tag.abi in ("abi3", "abi3t")
+            or f"-{tag.interpreter}-" not in self._python_patterns
+            for tag in tags
         )
 
     @staticmethod
