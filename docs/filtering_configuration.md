@@ -517,6 +517,12 @@ without specifying a minor (e.g. `py3-none-any.whl`). These are tracked
 alongside the version-specific filters in the `exclude_platform` plugin's
 supported set.
 
+Wheels that also run on a Python version you have not listed are kept. Stable
+ABI wheels such as `cp37-abi3` run on every later CPython too, so listing Python
+versions never excludes them. `py2.py3` wheels are excluded only if you list both
+`py2` and `py3`. Platform and architecture keywords still apply to all of these
+wheels.
+
 ## Keep only latest releases
 
 You can also keep only the latest releases based on greatest [Version](https://packaging.pypa.io/en/latest/version.html) numbers.
