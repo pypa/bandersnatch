@@ -8,6 +8,7 @@
 
 - `exclude_platform` keeps stable ABI wheels when it excludes the Python version they are tagged with. A `cp37-abi3` wheel also runs on every later CPython, but excluding `py3.7` dropped it. Excluding `py2` no longer drops `py2.py3` wheels. Run `bandersnatch mirror --force-check` to add the missing files to an existing mirror. `PR #2478`
 - `bandersnatch mirror` now refuses a worker count below 1 instead of running a sync that downloads nothing. `PR #2480`
+- `latest_release` no longer reserves a slot for a version after file filters remove all of its files. With `keep = 1`, this could leave the index empty and cause `verify --delete` to remove every release. `PR #2481`
 - The PEP 691 JSON simple page leaves out `requires-python` and `upload-time` for a release file whose metadata has no value. It used to write `null` or an empty string, and uv rejects the whole page if `upload-time` is either. `PR #2472`
 - `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #2468`
 - `bandersnatch sync` now exits with status 1 if a requested package fails to sync or does not exist on the master server. It used to exit with 0. `PR #2469`

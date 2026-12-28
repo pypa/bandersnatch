@@ -1,3 +1,5 @@
+import json
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -7,6 +9,7 @@ from bandersnatch.master import Master
 from bandersnatch.mirror import BandersnatchMirror
 from bandersnatch.package import Package
 from bandersnatch.tests.mock_config import mock_config
+from bandersnatch.verify import metadata_verify
 from bandersnatch_filter_plugins import filename_name
 
 
@@ -278,3 +281,60 @@ def test_exclude_python_version_keeps_wheels_for_other_versions(
     release_file = {"packagetype": "bdist_wheel", "filename": filename}
 
     assert plugin.filter({"release_file": release_file}) is not excluded
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("sort_by", "expected"), [("version", "2.0"), ("time", "1.0")])
+async def test_latest_release_after_platform_filter(
+    tmp_path: Path, master: Master, package_json: dict, sort_by: str, expected: str
+) -> None:
+    """Dropping the only wheel of the current release must not use up keep=1."""
+    template = package_json["releases"]["0.1"][0]
+
+    def wheel(version: str, platform: str, day: int) -> dict:
+        filename = f"foo-{version}-cp312-cp312-{platform}.whl"
+        return {
+            **template,
+            "filename": filename,
+            "url": f"{master.url}/packages/ab/cd/{filename}",
+            "packagetype": "bdist_wheel",
+            "upload_time_iso_8601": f"2024-01-{day:02d}T00:00:00Z",
+        }
+
+    package_json["info"]["version"] = "3.0"
+    package_json["releases"] = {
+        "1.0": [wheel("1.0", "manylinux_2_17_x86_64", 2)],
+        "2.0": [wheel("2.0", "manylinux_2_17_x86_64", 1)],
+        "3.0": [wheel("3.0", "win_amd64", 3)],
+    }
+    expected_file = package_json["releases"][expected][0]["filename"]
+    mock_config("")
+    await BandersnatchMirror(tmp_path, master).synchronize(["foo"])
+    packages = tmp_path / "web" / "packages"
+    assert len(list(packages.rglob("*.whl"))) == 3
+
+    config = mock_config(f"""\
+[mirror]
+directory = {tmp_path}
+master = {master.url}
+[plugins]
+enabled =
+    exclude_platform
+    latest_release
+[blocklist]
+platforms = windows
+[latest_release]
+keep = 1
+sort_by = {sort_by}
+""")
+    await BandersnatchMirror(tmp_path, master, json_save=True).synchronize(["foo"])
+
+    simple = tmp_path / "web" / "simple" / "foo"
+    index = json.loads((simple / "index.v1_json").read_text())
+    assert index["versions"] == [expected]
+    assert [file["filename"] for file in index["files"]] == [expected_file]
+    assert expected_file in (simple / "index.html").read_text()
+
+    args = Namespace(delete=True, dry_run=False, json_update=False, workers=1)
+    assert await metadata_verify(config, args) == 0
+    assert [file.name for file in packages.rglob("*.whl")] == [expected_file]

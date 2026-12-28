@@ -118,10 +118,14 @@ class Package:
                 if not pinned_filter.filter(release_data):
                     del self.releases[version]
         else:
+            # Check once, before a release filter can remove the current
+            # version and make the result depend on iteration order.
+            current_available = self.info.get("version") in releases
             for version in releases:
                 release_data = {
                     "version": version,
                     "releases": self.releases,
+                    "current_version_available": current_available,
                     "info": self.info,
                 }
                 if not all(plugin.filter(release_data) for plugin in release_filters):

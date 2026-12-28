@@ -111,11 +111,15 @@ class LatestReleaseFilter(FilterReleasePlugin):
         # Collect string versions back into a list
         version_names = list(map(itemgetter(getter_index), versions_allowed))
 
-        # Add back latest version if necessary
-        if info.get("version") not in version_names:
+        # Don't reserve a slot for the current release if file filters
+        # removed all its files.
+        current_version = info.get("version")
+        if current_version not in version_names and metadata.get(
+            "current_version_available", current_version in releases
+        ):
             if len(version_names) < self.keep:
-                version_names.append(info.get("version"))
+                version_names.append(current_version)
             else:
-                version_names[-1] = info.get("version")
+                version_names[-1] = current_version
 
         return version in version_names

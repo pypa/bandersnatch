@@ -127,6 +127,30 @@ def test_latest_releases_time_ignores_empty_releases(keep: int) -> None:
     assert pkg.releases == expected
 
 
+@pytest.mark.parametrize("versions", [("1", "2"), ("2", "1")])
+def test_blocking_current_release_does_not_promote_an_older_one(
+    versions: tuple[str, ...],
+) -> None:
+    mock_config("""\
+[plugins]
+enabled =
+    latest_release
+    blocklist_release
+[latest_release]
+keep = 1
+[blocklist]
+packages = foo==2
+""")
+    pkg = Package.from_metadata({
+        "info": {"name": "foo", "version": "2"},
+        "releases": {version: [{}] for version in versions},
+    })
+    pkg.filter_all_releases(
+        bandersnatch.filter.LoadedFilters().filter_release_plugins()
+    )
+    assert not pkg.releases
+
+
 def test_latest_releases_keep_stable() -> None:
     mock_config(_KEEP_2_CONFIG)
 
