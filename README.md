@@ -176,9 +176,16 @@ release files unreferenced. Since 8.5.0, `verify --delete` also removes release
 files of projects excluded by configured project or metadata filters, including
 packages fetched directly with `bandersnatch sync` (which does not run project
 filters). Earlier versions kept those files.
-Run `bandersnatch verify --delete --dry-run` first to review what would be
-removed. If the saved metadata of a package cannot be read, nothing is deleted
-and the exit status is 1.
+
+Pause scheduled `mirror` and `sync` jobs and let running jobs finish before
+you preview deletions with `bandersnatch verify --delete --dry-run`. Keep other
+writers paused until `bandersnatch verify --delete` finishes. Verification reads
+saved metadata before listing release files, so a file added between those
+steps can look unreferenced.
+
+The deletion run scans the mirror again. If the mirror changes after the
+preview, the list of files to remove can change too. If the saved metadata of
+a package cannot be read, nothing is deleted and the exit status is 1.
 
 #### Other Commands
 

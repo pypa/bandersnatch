@@ -16,6 +16,7 @@
 ## Documentation
 
 - Explain how `size_project_metadata` counts release files and how to enforce the size limit on a list of projects. `PR #2474`
+- Warn about concurrent writes during `verify --delete` and its dry run. `PR #2477`
 
 # 8.5.0
 

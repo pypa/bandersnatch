@@ -53,6 +53,7 @@ For a project excluded by a project or metadata filter, `verify` no longer check
 Since 8.5.0, `bandersnatch verify --delete` removes the release files of projects excluded by project or metadata filters. This includes packages fetched with `bandersnatch sync`, which does not run project filters. Earlier versions kept those files.
 
 After upgrading or changing your filters, run `bandersnatch verify --delete --dry-run` first to list the files that would be removed.
+Pause `mirror` and `sync` jobs before the preview and keep them paused through deletion. The deletion run scans the mirror again, so its results can differ if the mirror changes.
 ```
 
 ## allowlist / blocklist filtering settings

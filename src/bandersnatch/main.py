@@ -95,7 +95,10 @@ def _verify_parser(subparsers: argparse._SubParsersAction) -> None:
         "--delete",
         action="store_true",
         default=False,
-        help="Enable deletion of packages not active",
+        help=(
+            "Delete unreferenced release files. Pause mirror and sync jobs "
+            "until verification finishes."
+        ),
     )
     v.add_argument(
         "--dry-run",
