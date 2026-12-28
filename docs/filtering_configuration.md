@@ -359,6 +359,11 @@ then goes through what a real mirror does:
 1. **`outcome` is added to the allowlist, then a third `bandersnatch mirror`.**
    The change triggers a new resolution. `outcome` and its dependency `attrs`
    are added to the existing mirror, without a full sync.
+1. **Windows wheels are excluded with `exclude_platform`.** The test runs
+   `bandersnatch verify --delete --dry-run` to check that the Windows wheels of
+   `black` and their core metadata are listed but still on disk. Then it runs
+   `bandersnatch verify --delete` and checks that those files are gone and a
+   macOS wheel of the same release and its core metadata remain.
 1. **`bandersnatch delete black`.** `black` is removed from the mirror. The
    packages it brought in stay.
 

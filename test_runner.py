@@ -182,6 +182,11 @@ def do_ci(conf: Path, suppress_errors: bool = False) -> int:
         if not suppress_errors:
             return 67
 
+    if not suppress_errors:
+        returncode = check_verify_ci(conf)
+        if returncode:
+            return returncode
+
     print("Starting to deleting black from mirror ...")
     del_cmds = (
         str(BANDERSNATCH_EXE),
@@ -209,6 +214,53 @@ def _run_logged(cmds: tuple[str, ...], suppress_errors: bool) -> tuple[int, str]
     if proc.returncode and not suppress_errors:
         print(f"{EOP} bandersnatch exited {proc.returncode}")
     return proc.returncode, proc.stdout
+
+
+def check_verify_ci(conf: Path) -> int:
+    """Tighten the platform filter on a mirror that already has Windows wheels."""
+    wheels = sorted((MIRROR_BASE / "packages").rglob("black-*-win_amd64.whl"))
+    if not wheels:
+        print(f"{EOP} No Windows wheels for black after mirroring")
+        return 95
+    excluded = wheels + [wheel.with_suffix(".whl.metadata") for wheel in wheels]
+
+    cp = ConfigParser()
+    cp.read(conf)
+    cp["plugins"]["enabled"] += "\nexclude_platform"
+    cp["blocklist"] = {"platforms": "windows"}
+    verify_conf = MIRROR_ROOT / "verify.conf"
+    with verify_conf.open("w") as fp:
+        cp.write(fp)
+
+    cmds = (str(BANDERSNATCH_EXE), "--config", str(verify_conf), "verify", "--delete")
+    returncode, preview = _run_logged((*cmds, "--dry-run"), False)
+    if returncode or "No files would be downloaded" not in preview:
+        print(f"{EOP} Expected a successful verify preview with no downloads")
+        return 96
+    for path in excluded:
+        # Match the space after the path so the .metadata line can't match the wheel.
+        if f"{path} " not in preview or not path.is_file():
+            print(f"{EOP} Expected verify --dry-run to list and keep {path}")
+            return 97
+
+    kept = (A_BLACK_WHL, A_BLACK_WHL_METADATA)
+    for path in kept:
+        if str(path) in preview or not path.is_file():
+            print(f"{EOP} Unexpected macOS file in the deletion preview: {path}")
+            return 98
+
+    returncode, _ = _run_logged(cmds, False)
+    if returncode:
+        return 99
+    for path in excluded:
+        if path.exists():
+            print(f"{EOP} verify --delete kept excluded file {path}")
+            return 100
+    for path in kept:
+        if not path.is_file():
+            print(f"{EOP} verify --delete removed macOS file {path}")
+            return 101
+    return 0
 
 
 def check_resolver_ci(conf: Path, suppress_errors: bool = False) -> int:  # noqa: C901
