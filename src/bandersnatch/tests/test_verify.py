@@ -1913,6 +1913,37 @@ packages =
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("verifiers", ["0", "-1"])
+async def test_metadata_verify_rejects_no_verifiers(
+    tmp_path: Path, verifiers: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Without any verifiers, every file would look unowned."""
+    import hashlib
+
+    url = "https://files.pythonhosted.org/packages/aa/bb/mypackage-1.0.whl"
+    artifact = tmp_path / "web" / convert_url_to_path(url)
+    artifact.parent.mkdir(parents=True)
+    content = b"wheel content"
+    artifact.write_bytes(content)
+
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir()
+    (jsonpath / "mypackage").write_text(
+        _pkg_json(artifact.name, url, hashlib.sha256(content).hexdigest(), len(content))
+    )
+    args = VerifyArgs()
+    args.dry_run = False
+    args.delete = True
+    config = _verify_mirror_config(tmp_path, verifiers=verifiers)
+
+    result = await metadata_verify(config, args)  # type: ignore[arg-type]
+
+    assert artifact.exists()
+    assert result == 2
+    assert "verifiers" in caplog.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize("broken", ["truncated", "no info"])
 async def test_metadata_verify_delete_keeps_files_with_unreadable_metadata(
@@ -1953,6 +1984,29 @@ async def test_metadata_verify_delete_keeps_files_with_unreadable_metadata(
 
     assert all(artifact.exists() for artifact in artifacts)
     assert "cannot be read: broken." in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dry_run", [False, True])
+async def test_metadata_verify_only_temporary_json(
+    tmp_path: Path, dry_run: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An interrupted write alone is no evidence of which files are unowned."""
+    jsonpath = tmp_path / "web" / "json"
+    jsonpath.mkdir(parents=True)
+    (jsonpath / ".mypackage.x1y2z3").write_text('{"info":')
+    artifact = tmp_path / "web" / "packages" / "aa" / "bb" / "mypackage-1.0.whl"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_bytes(b"wheel content")
+
+    args = VerifyArgs()
+    args.delete = True
+    args.dry_run = dry_run
+    result = await metadata_verify(_verify_mirror_config(tmp_path), args)  # type: ignore[arg-type]
+
+    assert artifact.exists()
+    assert result == 3
+    assert "No JSON metadata files found" in caplog.text
 
 
 @pytest.mark.asyncio
