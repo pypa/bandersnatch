@@ -162,7 +162,7 @@ def _make_parser() -> argparse.ArgumentParser:
         help="Turn on extra logging (DEBUG level)",
     )
 
-    subparsers = parser.add_subparsers()
+    subparsers = parser.add_subparsers(required=True)
     _delete_parser(subparsers)
     _mirror_parser(subparsers)
     _verify_parser(subparsers)

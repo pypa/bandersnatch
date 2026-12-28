@@ -45,6 +45,21 @@ def test_main_help(capfd: pytest.CaptureFixture[str]) -> None:
     assert "" == err
 
 
+@pytest.mark.parametrize("config_exists", [True, False])
+def test_main_requires_command(
+    capfd: pytest.CaptureFixture[str], tmp_path: Path, config_exists: bool
+) -> None:
+    config_path = tmp_path / "bandersnatch.conf"
+    if config_exists:
+        config_path.write_text("[mirror]\n")
+    sys.argv = ["bandersnatch", "--debug", "-c", str(config_path)]
+    with pytest.raises(SystemExit) as excinfo:
+        main(asyncio.new_event_loop())
+    assert excinfo.value.code == 2
+    assert "the following arguments are required" in capfd.readouterr().err
+    assert config_path.exists() == config_exists
+
+
 def test_main_create_config(caplog: pytest.LogCaptureFixture, tmpdir: Path) -> None:
     sys.argv = ["bandersnatch", "-c", str(tmpdir / "bandersnatch.conf"), "mirror"]
     assert main(asyncio.new_event_loop()) == 1
