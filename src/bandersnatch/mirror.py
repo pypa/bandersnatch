@@ -101,6 +101,8 @@ class Mirror:
         self.workers = workers
         if self.workers > 10:
             raise ValueError("Downloading with more than 10 workers is not allowed")
+        if self.workers < 1:
+            raise ValueError("Downloading with fewer than 1 worker is not allowed")
 
         # Lets record and report back the changes we do each run
         # Format: dict['pkg_name'] = [set(removed), Set[added]

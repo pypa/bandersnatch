@@ -79,12 +79,17 @@ def touch_files(paths: list[Path]) -> None:
             pfp.close()
 
 
+@pytest.mark.parametrize("workers", [11, 0, -1])
 @pytest.mark.asyncio
-async def test_limit_workers() -> None:
-    try:
-        BandersnatchMirror(Path("/tmp"), mock.Mock(), workers=11)
-    except ValueError:
-        pass
+async def test_limit_workers(workers: int) -> None:
+    with pytest.raises(ValueError):
+        BandersnatchMirror(Path("/tmp"), mock.Mock(), workers=workers)
+
+
+@pytest.mark.asyncio
+async def test_mirror_accepts_one_worker() -> None:
+    mirror = BandersnatchMirror(Path("/tmp"), mock.Mock(), workers=1)
+    assert mirror.workers == 1
 
 
 @pytest.mark.asyncio
