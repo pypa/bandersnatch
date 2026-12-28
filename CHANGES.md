@@ -6,6 +6,10 @@
 - Read a UTF-32 requirements file for the allowlist as UTF-32. Its little-endian byte order mark starts with the UTF-16 one, so the file was decoded as UTF-16 and parsing failed on the NUL characters. `PR #2494`
 - The `latest_release` filter with `sort_by = time` no longer crashes the sync when a release file has no `upload_time_iso_8601`, which an index other than PyPI can leave out. A release without it now sorts as the oldest. `PR #2488`
 
+## CI / test
+
+- Run mirror startup and download tests in their own temporary directories so they cannot overwrite files in the shared temporary directory. `PR #2487`
+
 # 8.6.0
 
 ## New Features

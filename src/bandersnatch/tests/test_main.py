@@ -86,7 +86,7 @@ def test_main_cant_create_config(
 
 def test_main_reads_config_values(mirror_mock: mock.MagicMock, tmpdir: Path) -> None:
     base_config_path = Path(bandersnatch.__file__).parent / "unittest.conf"
-    diff_file = Path(tempfile.gettempdir()) / "srv/pypi/mirrored-files"
+    diff_file = Path(tmpdir) / "srv/pypi/mirrored-files"
     config_lines = [
         (
             f"diff-file = {diff_file.as_posix()}\n"
@@ -130,7 +130,7 @@ def test_main_reads_config_values(mirror_mock: mock.MagicMock, tmpdir: Path) -> 
 
 def _write_mirror_config(tmpdir: Path, cleanup_todo: str | None = None) -> Path:
     base_config_path = Path(bandersnatch.__file__).parent / "unittest.conf"
-    diff_file = Path(tempfile.gettempdir()) / "srv/pypi/mirrored-files"
+    diff_file = Path(tmpdir) / "srv/pypi/mirrored-files"
     config_lines: list[str] = []
     for line in base_config_path.read_text().splitlines():
         if line.startswith("diff-file"):
@@ -237,9 +237,11 @@ def test_main_force_check_resets_status_in_place(
     config_path = _write_force_check_config(tmpdir)
     status_file = Path(tmpdir) / "status"
     status_file.write_text("12345", encoding="ascii")
-    tmp_status_file = Path(tempfile.gettempdir()) / "status"
-    if tmp_status_file.exists():
-        tmp_status_file.unlink()
+    # Keep the old move destination separate from the mirror and other tests.
+    scratch = Path(tmpdir) / "scratch"
+    scratch.mkdir()
+    mocker.patch.object(tempfile, "tempdir", str(scratch))
+    tmp_status_file = scratch / "status"
 
     sys.argv = ["bandersnatch", "-c", str(config_path), "mirror", "--force-check"]
     caplog.set_level(logging.DEBUG, logger="bandersnatch.main")
