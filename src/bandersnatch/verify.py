@@ -623,6 +623,12 @@ async def metadata_verify(config: ConfigParser, args: Namespace) -> int:
     """Crawl all saved JSON metadata or online to check we have all packages.
     If ``--delete`` is given, also remove files not referenced by any package.
     """
+    # Without a consumer the ownership index stays empty, so --delete
+    # would treat every release file as unowned.
+    if config.getint("mirror", "verifiers", fallback=3) < 1:
+        logger.error("[mirror] verifiers must be at least 1")
+        return 2
+
     storage_backend = next(
         iter(
             storage_backend_plugins(
@@ -644,7 +650,8 @@ async def metadata_verify(config: ConfigParser, args: Namespace) -> int:
     except FileExistsError as fee:
         logger.error(f"Metadata base dir {json_base} does not exist: {fee}")
         return 2
-    if not json_files:
+    # Interrupted writes can leave hidden files in an otherwise empty directory.
+    if all(name.startswith(".") for name in json_files):
         logger.error("No JSON metadata files found. Can not verify")
         return 3
 

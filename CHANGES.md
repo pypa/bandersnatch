@@ -6,6 +6,7 @@
 
 ## Bug Fixes
 
+- `verify` rejects a `verifiers` count below 1 and treats a JSON directory containing only hidden files as empty. In either case, `verify --delete` could remove every release file. `PR #2483`
 - `exclude_platform` keeps stable ABI wheels when it excludes the Python version they are tagged with. A `cp37-abi3` wheel also runs on every later CPython, but excluding `py3.7` dropped it. Excluding `py2` no longer drops `py2.py3` wheels. Run `bandersnatch mirror --force-check` to add the missing files to an existing mirror. `PR #2478`
 - `bandersnatch mirror` now refuses a worker count below 1 instead of running a sync that downloads nothing. `PR #2480`
 - `latest_release` no longer reserves a slot for a version after file filters remove all of its files. With `keep = 1`, this could leave the index empty and cause `verify --delete` to remove every release. `PR #2481`

@@ -413,7 +413,7 @@ Official servers located in data centers could feasibly run up to 10 workers. An
 
 ### `verifiers`
 
-The number of concurrent consumers used for verifying metadata.
+The number of concurrent consumers used for verifying metadata. Must be at least 1.
 
 :Type: number
 :Required: no
