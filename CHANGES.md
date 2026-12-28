@@ -1,5 +1,7 @@
 # Unreleased
 
+# 8.6.0
+
 ## New Features
 
 - The `latest_release` filter can optionally keep non-PEP 440 release names with `keep_invalid_versions = true` when sorting by version. `PR #2470`
