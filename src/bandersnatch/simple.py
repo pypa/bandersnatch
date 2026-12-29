@@ -237,7 +237,8 @@ class SimpleAPI:
                 "size": r["size"],
                 "upload-time": r.get("upload_time_iso_8601"),
                 "url": self._file_url_to_local_url(r["url"]),
-                "yanked": r.get("yanked", False),
+                # PEP 691: the reason, or true for a file yanked without one
+                "yanked": bool(r.get("yanked")) and (r.get("yanked_reason") or True),
             }
             # Both keys are optional strings (PEP 691, PEP 700), so leave them out
             # without a value. uv rejects the whole page if upload-time is null or
