@@ -2,7 +2,14 @@
 
 ## Bug Fixes
 
-- `regex_project_metadata` and `regex_release_file_metadata` can match values that are not strings, such as `yanked`, `size` and `last_serial`. They are matched as written in JSON, so `none:release_file.yanked = true` drops yanked files. Such a pattern used to raise an error that was not logged, so the whole package was skipped. `PR #2486`
+- Log why a package was not synced when the error is a `TypeError` or `ValueError`, such as an untrusted TLS certificate, invalid JSON or an invalid upload time. `mirror`, `sync` and `verify --json-update` used to skip the package without a reason in the log, and `stop-on-error` did not stop on these errors or on a checksum mismatch. `PR #2485`
+- Read a UTF-32 requirements file for the allowlist as UTF-32. Its little-endian byte order mark starts with the UTF-16 one, so the file was decoded as UTF-16 and parsing failed on the NUL characters. `PR #2494`
+- The `latest_release` filter with `sort_by = time` no longer crashes the sync when a release file has no `upload_time_iso_8601`, which an index other than PyPI can leave out. A release without it now sorts as the oldest. `PR #2488`
+- `regex_project_metadata` and `regex_release_file_metadata` can match values that are not strings, such as `yanked`, `size` and `last_serial`. They are matched as written in JSON, so `none:release_file.yanked = true` drops yanked files. Such a pattern used to raise an error, so the whole package was skipped. `PR #2486`
+
+## CI / test
+
+- Run mirror startup and download tests in their own temporary directories so they cannot overwrite files in the shared temporary directory. `PR #2487`
 
 # 8.6.0
 

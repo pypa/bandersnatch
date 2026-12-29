@@ -1,3 +1,4 @@
+import codecs
 from pathlib import Path
 
 import pytest
@@ -575,6 +576,36 @@ requirements =
 def test__allowlist_requirements_pinned__utf16__encoding(tmp_path: Path) -> None:
     absolute_file_path = tmp_path / "requirements.txt"
     absolute_file_path.write_text("foo==1.2.0\n", encoding="UTF-16")
+
+    mock_config(f"""\
+[plugins]
+enabled =
+    project_requirements_pinned
+[allowlist]
+requirements =
+    {absolute_file_path}
+""")
+
+    (plugin,) = bandersnatch.filter.LoadedFilters().filter_release_plugins()
+    info = {"name": "foo"}
+    assert plugin.filter({"info": info, "version": "1.2.0"})
+    assert not plugin.filter({"info": info, "version": "1.2.1"})
+
+
+@pytest.mark.parametrize("encoding", ["UTF-32", "UTF-32-LE", "UTF-32-BE"])
+def test__allowlist_requirements__filter__requirements__utf32__encoding(
+    tmp_path: Path, encoding: str
+) -> None:
+    # A UTF-32 little-endian BOM starts with the UTF-16 little-endian BOM,
+    # so the longer BOM has to be recognised first or the file is decoded
+    # as UTF-16 and every other character is a NUL.
+    bom = {
+        "UTF-32": b"",
+        "UTF-32-LE": codecs.BOM_UTF32_LE,
+        "UTF-32-BE": codecs.BOM_UTF32_BE,
+    }[encoding]
+    absolute_file_path = tmp_path / "requirements.txt"
+    absolute_file_path.write_bytes(bom + "foo==1.2.0\n".encode(encoding))
 
     mock_config(f"""\
 [plugins]
