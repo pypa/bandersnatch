@@ -521,6 +521,25 @@ simple{0}index.v1_json""".format(sep) == utils.find(mirror.webdir, dirs=False)
     assert open("status", "rb").read() == b"1"
 
 
+@pytest.mark.parametrize("no_fallback", [False, True])
+@pytest.mark.parametrize(
+    "download_mirror",
+    ["https://pypi-mirror.example.com", "https://pypi-mirror.example.com/"],
+)
+def test_populate_download_urls_download_mirror(
+    mirror: BandersnatchMirror, download_mirror: str, no_fallback: bool
+) -> None:
+    mirror.download_mirror = download_mirror
+    mirror.download_mirror_no_fallback = no_fallback
+    path = "/packages/any/f/foo/foo.zip"
+    release_url = f"https://files.pythonhosted.org{path}"
+
+    expected = [f"https://pypi-mirror.example.com{path}"]
+    if not no_fallback:
+        expected.append(release_url)
+    assert mirror.populate_download_urls({"url": release_url}) == (path, expected)
+
+
 @pytest.mark.asyncio
 async def test_mirror_sync_package_download_mirror_fallback(
     mirror: BandersnatchMirror,
@@ -813,9 +832,15 @@ async def test_package_sync_with_normalized_simple_page(
 
 
 @pytest.mark.asyncio
-async def test_package_sync_simple_page_root_uri(mirror: BandersnatchMirror) -> None:
+@pytest.mark.parametrize(
+    "root_uri",
+    ["https://files.pythonhosted.org", "https://files.pythonhosted.org/"],
+)
+async def test_package_sync_simple_page_root_uri(
+    mirror: BandersnatchMirror, root_uri: str
+) -> None:
     mirror.packages_to_sync = {"foo": 1}
-    mirror.simple_api.root_uri = "https://files.pythonhosted.org"
+    mirror.simple_api.root_uri = root_uri
     await mirror.sync_packages()
     mirror.simple_api.root_uri = None
 

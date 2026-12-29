@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- Accept a trailing slash in `root_uri` and `download-mirror`, as the documentation examples write them. File URLs used to get a double slash (`https://files.pythonhosted.org//packages/...`), which files.pythonhosted.org answers with 404. `PR #2495`
+
 # 8.6.0
 
 ## New Features

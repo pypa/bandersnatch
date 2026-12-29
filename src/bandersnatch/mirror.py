@@ -981,12 +981,12 @@ class BandersnatchMirror(Mirror):
 
         if self.download_mirror and not self.download_mirror_no_fallback:
             download_urls = [
-                self.download_mirror + release_path,
+                self.download_mirror.rstrip("/") + release_path,
                 release_url,
             ]
         elif self.download_mirror and self.download_mirror_no_fallback:
             download_urls = [
-                self.download_mirror + release_path,
+                self.download_mirror.rstrip("/") + release_path,
             ]
         else:
             download_urls = [release_url]
