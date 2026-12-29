@@ -214,3 +214,29 @@ def test_json_package_page_no_requires_python_or_upload_time(
     for name, page_file in files.items():
         assert "requires-python" not in page_file, name
         assert "upload-time" not in page_file, name
+
+
+@pytest.mark.parametrize(
+    ("yanked", "reason", "expected"),
+    [
+        (True, "Broken release", "Broken release"),
+        (True, None, True),
+        (True, "", True),
+        (False, None, False),
+    ],
+)
+def test_json_package_page_yanked(
+    yanked: bool, reason: str | None, expected: str | bool
+) -> None:
+    from copy import deepcopy
+    from json import loads
+
+    metadata: dict[str, Any] = deepcopy(SIXTYNINE_METADATA)
+    metadata["releases"]["6.9"][0].update(yanked=yanked, yanked_reason=reason)
+    p = Package("69")
+    p._metadata = metadata
+
+    s = SimpleAPI(Storage(), SimpleFormat.JSON, [], "sha256", False, None)
+    files = {f["filename"]: f for f in loads(s.generate_json_simple_page(p))["files"]}
+    assert files["69-6.9.tar.gz"]["yanked"] == expected
+    assert files["69-0.69.tar.gz"]["yanked"] is False
