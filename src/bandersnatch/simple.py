@@ -156,7 +156,8 @@ class SimpleAPI:
         parsed = urlparse(url)
         if not parsed.path.startswith("/packages"):
             raise RuntimeError(f"Got invalid download URL: {url}")
-        prefix = self.root_uri if self.root_uri else "../.."
+        # parsed.path starts with a slash, so drop a trailing one here
+        prefix = self.root_uri.rstrip("/") if self.root_uri else "../.."
         return prefix + parsed.path
 
     def validate_digest_availability(self, package: Package) -> None:

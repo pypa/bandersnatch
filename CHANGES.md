@@ -6,6 +6,7 @@
 - Read a UTF-32 requirements file for the allowlist as UTF-32. Its little-endian byte order mark starts with the UTF-16 one, so the file was decoded as UTF-16 and parsing failed on the NUL characters. `PR #2494`
 - The `latest_release` filter with `sort_by = time` no longer crashes the sync when a release file has no `upload_time_iso_8601`, which an index other than PyPI can leave out. A release without it now sorts as the oldest. `PR #2488`
 - `regex_project_metadata` and `regex_release_file_metadata` can match values that are not strings, such as `yanked`, `size` and `last_serial`. They are matched as written in JSON, so `none:release_file.yanked = true` drops yanked files. Such a pattern used to raise an error, so the whole package was skipped. `PR #2486`
+- Accept a trailing slash in `root_uri` and `download-mirror`, as the documentation examples write them. File URLs used to get a double slash (`https://files.pythonhosted.org//packages/...`), which files.pythonhosted.org answers with 404. `PR #2496`
 - The PEP 691 JSON simple page gives the reason a file was yanked, as the HTML page does. It used to write only `true`, so pip showed `Reason for being yanked: <none given>`. `PR #2495`
 
 ## CI / test
