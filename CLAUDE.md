@@ -100,6 +100,13 @@ What governs merging them:
   Then merge only the commit that passed: `gh pr merge <n> --squash --admin --match-head-commit <head-sha>`.
 - Dependabot PRs carry the **`skip news`** label, which is what lets the `Changelog Entry Check`
   workflow pass without a `CHANGES.md` entry. Dependency bumps do not get changelog entries.
+- **A boto3 bump always needs botocore at the same version or newer, first or in the same PR.**
+  Each boto3 release requires a botocore at least as new as itself (boto3 1.45.8 requires
+  `botocore>=1.45.8,<1.46.0`), and `requirements_s3.txt` pins both. Dependabot bumps them in
+  separate PRs, so a boto3 PR whose botocore pin is older fails every CI job at install time with
+  pip `ResolutionImpossible`. Merge the matching botocore PR first. If there isn't one, bump
+  `botocore` to the matching version in the boto3 PR itself, as in #2489. Check the required range
+  with `curl -s https://pypi.org/pypi/boto3/<version>/json | jq '.info.requires_dist'`.
 - Triage the batch with:
   `gh pr list --author "app/dependabot" --json number,title,mergeable,mergeStateStatus`
   then `gh pr checks <n>` per PR.
