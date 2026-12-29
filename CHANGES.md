@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- Log why a package was not synced when the error is a `TypeError` or `ValueError`, such as an untrusted TLS certificate, invalid JSON or an invalid upload time. `mirror`, `sync` and `verify --json-update` used to skip the package without a reason in the log, and `stop-on-error` did not stop on these errors or on a checksum mismatch. `PR #2485`
+
 # 8.6.0
 
 ## New Features
