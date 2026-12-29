@@ -91,7 +91,9 @@ class LatestReleaseFilter(FilterReleasePlugin):
             getter_index = 0
             versions_sorted = sorted(
                 (release for release in releases.items() if release[1]),
-                key=lambda x: x[1][0]["upload_time_iso_8601"],
+                # An index that leaves upload_time_iso_8601 out of a release
+                # file used to crash the sync here; sort it as the oldest.
+                key=lambda x: x[1][0].get("upload_time_iso_8601") or "",
                 reverse=True,
             )
         else:
