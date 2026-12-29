@@ -101,6 +101,27 @@ def test_latest_releases_keep_latest_time() -> None:
     }
 
 
+def test_latest_releases_time_tolerates_a_missing_upload_time() -> None:
+    mock_config(_KEEP_2_CONFIG + "\nsort_by = time")
+
+    mirror = BandersnatchMirror(Path("."), Master(url="https://foo.bar.com"))
+    pkg = Package("foo", 1)
+    pkg._metadata = {
+        "info": {"name": "foo", "version": "2.0.0"},
+        "releases": {
+            "1.0.0": [{"filename": "foo-1.0.0.tar.gz"}],
+            "2.0.0": [{"upload_time_iso_8601": "2018-10-01T15:24:37.255645Z"}],
+        },
+    }
+
+    pkg.filter_all_releases(mirror.filters.filter_release_plugins())
+
+    assert pkg.releases == {
+        "1.0.0": [{"filename": "foo-1.0.0.tar.gz"}],
+        "2.0.0": [{"upload_time_iso_8601": "2018-10-01T15:24:37.255645Z"}],
+    }
+
+
 @pytest.mark.parametrize("keep", [1, 2])
 def test_latest_releases_time_ignores_empty_releases(keep: int) -> None:
     mock_config(
