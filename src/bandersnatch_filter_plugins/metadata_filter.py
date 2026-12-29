@@ -150,13 +150,42 @@ class RegexFilter(Filter):
             results.append(any(self._pattern_matches(pattern, v) for v in values))
         return all(results)
 
-    def _pattern_matches(self, pattern: re.Pattern[str], value: Any) -> bool:
-        if not isinstance(value, str):
-            # E.g. size, yanked and last_serial. Match them as written in JSON.
-            value = json.dumps(value, ensure_ascii=False)
+    def _pattern_matches(
+        self,
+        pattern: re.Pattern[str],
+        value: str | bytes | bool | int | float | list[Any] | dict[str, Any],
+    ) -> bool:
+        text = self._value_as_text(value)
+        if text is None:
+            return False
         if self.search:
-            return pattern.search(value) is not None
-        return pattern.match(value) is not None
+            return pattern.search(text) is not None
+        return pattern.match(text) is not None
+
+    @staticmethod
+    def _value_as_text(
+        value: str | bytes | bool | int | float | list[Any] | dict[str, Any],
+    ) -> str | None:
+        """Return the text to match a regex against, or None if there is none.
+
+        Metadata comes from PyPI's JSON API. Strings are matched as they are,
+        and other values as written in JSON, so yanked is ``true`` and size is
+        ``5000``. A value that can't be turned into text matches nothing.
+        """
+        if isinstance(value, str):
+            return value
+        if isinstance(value, bytes):
+            try:
+                return value.decode("utf-8")
+            except UnicodeDecodeError:
+                logger.debug(f"Not matching {value!r}: not valid UTF-8")
+                return None
+        try:
+            return json.dumps(value, ensure_ascii=False)
+        except (TypeError, ValueError) as e:
+            # TypeError: not a JSON type, e.g. a set. ValueError: circular reference.
+            logger.debug(f"Not matching {value!r}: cannot be written as JSON: {e}")
+            return None
 
     def _match_none_patterns(
         self, key: str, values: list[str], nulls_match: bool = True

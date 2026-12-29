@@ -2,6 +2,7 @@ import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -672,6 +673,33 @@ enabled =
     pkg.filter_all_releases_files(plugins)
 
     assert pkg.releases["1.0"] == [new]
+
+
+def _circular() -> list[Any]:
+    value: list[Any] = []
+    value.append(value)
+    return value
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        ("foo", "foo"),
+        (b"foo", "foo"),
+        (True, "true"),
+        (5000, "5000"),
+        ({"Código": 1}, '{"Código": 1}'),
+        (b"\xff", None),
+        ({1, 2}, None),
+        (_circular(), None),
+    ],
+)
+def test__regex__value_as_text(
+    value: Any, text: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="bandersnatch"):
+        assert RegexProjectMetadataFilter._value_as_text(value) == text
+    assert ("Not matching" in caplog.text) is (text is None)
 
 
 @pytest.fixture
