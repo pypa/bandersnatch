@@ -3,14 +3,18 @@ import locale
 import re
 import sys
 
+# Longest BOMs first: the UTF-32 little-endian BOM (FF FE 00 00) starts
+# with the UTF-16 little-endian BOM (FF FE), so checking UTF-16 first
+# would decode a UTF-32 file as UTF-16, leaving a NUL before every
+# character.
 BOMS: list[tuple[bytes, str]] = [
+    (codecs.BOM_UTF32, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32-be"),
+    (codecs.BOM_UTF32_LE, "utf-32-le"),
     (codecs.BOM_UTF8, "utf-8"),
     (codecs.BOM_UTF16, "utf-16"),
     (codecs.BOM_UTF16_BE, "utf-16-be"),
     (codecs.BOM_UTF16_LE, "utf-16-le"),
-    (codecs.BOM_UTF32, "utf-32"),
-    (codecs.BOM_UTF32_BE, "utf-32-be"),
-    (codecs.BOM_UTF32_LE, "utf-32-le"),
 ]
 
 ENCODING_RE = re.compile(rb"coding[:=]\s*([-\w.]+)")

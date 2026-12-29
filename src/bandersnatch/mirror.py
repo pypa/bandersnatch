@@ -542,6 +542,7 @@ class BandersnatchMirror(Mirror):
 
     def on_error(self, exception: BaseException, **kwargs: dict) -> None:
         self.errors = True
+        package: Any = kwargs.get("package", None)
         if isinstance(exception, KeyboardInterrupt):
             # Setting self.errors to True to ensure we don't save Serial
             # and thus save to disk that we've had a successful sync
@@ -550,11 +551,14 @@ class BandersnatchMirror(Mirror):
                 + "corrupted. Serial will not be saved to disk. "
                 + "Next sync will start from previous serial"
             )
-        elif isinstance(exception, (TypeError, ValueError)) and self.preview is None:
+        elif (
+            package is None
+            and isinstance(exception, (TypeError, ValueError))
+            and self.preview is None
+        ):
             # This occurs for testing or when todolist is corrupt
             pass
         else:
-            package: Any = kwargs.get("package", None)
             if package:
                 logger.exception(
                     f"Error syncing package: {package.name}@{package.serial}"

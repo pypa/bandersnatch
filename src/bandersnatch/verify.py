@@ -112,9 +112,6 @@ def on_error(stop_on_error: bool, exception: BaseException, package: str) -> Non
             "Cancelling, all downloads are forcibly stopped, data may be "
             + "corrupted."
         )
-    elif isinstance(exception, TypeError) or isinstance(exception, ValueError):
-        # This occurs for testing or when todolist is corrupt
-        pass
     else:
         if package:
             logger.exception(f"Error syncing package: {package}")

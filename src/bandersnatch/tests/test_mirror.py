@@ -81,14 +81,14 @@ def touch_files(paths: list[Path]) -> None:
 
 @pytest.mark.parametrize("workers", [11, 0, -1])
 @pytest.mark.asyncio
-async def test_limit_workers(workers: int) -> None:
+async def test_limit_workers(workers: int, tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        BandersnatchMirror(Path("/tmp"), mock.Mock(), workers=workers)
+        BandersnatchMirror(tmp_path, mock.Mock(), workers=workers)
 
 
 @pytest.mark.asyncio
-async def test_mirror_accepts_one_worker() -> None:
-    mirror = BandersnatchMirror(Path("/tmp"), mock.Mock(), workers=1)
+async def test_mirror_accepts_one_worker(tmp_path: Path) -> None:
+    mirror = BandersnatchMirror(tmp_path, mock.Mock(), workers=1)
     assert mirror.workers == 1
 
 
@@ -953,6 +953,32 @@ async def test_package_sync_with_error_keeps_it_on_todo_list(
     await mirror.sync_packages()
     assert mirror.errors
     assert "foo" in mirror.packages_to_sync
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [TypeError("broken foo"), ValueError("broken foo")])
+async def test_package_sync_logs_type_and_value_errors(
+    mirror: BandersnatchMirror, caplog: pytest.LogCaptureFixture, error: Exception
+) -> None:
+    """The package stays on the todo list, so the log has to say why."""
+    mirror.master.get_package_metadata = mock.AsyncMock(  # type: ignore
+        side_effect=error
+    )
+    mirror.packages_to_sync = {"foo": 1}
+    await mirror.sync_packages()
+    assert mirror.errors
+    assert mirror.packages_to_sync == {"foo": 1}
+    assert "Error syncing package: foo@1" in caplog.text
+    assert f"{type(error).__name__}: broken foo" in caplog.text
+
+
+@pytest.mark.parametrize("error", [TypeError("broken foo"), ValueError("broken foo")])
+def test_stop_on_error_stops_on_type_and_value_errors(
+    mirror: BandersnatchMirror, error: Exception
+) -> None:
+    mirror.stop_on_error = True
+    with pytest.raises(SystemExit):
+        mirror.on_error(error, package=Package("foo", serial=1))  # type: ignore
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@ import logging
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -614,6 +615,91 @@ enabled =
     pkg = Package("foo", 1)
     pkg._metadata = {"info": {"name": "foo", "keywords": keywords}, "releases": {}}
     assert pkg.filter_metadata(plugins) is kept
+
+
+@pytest.mark.parametrize(
+    ("rule", "kept"),
+    [
+        ("any:last_serial = 12", True),
+        ("any:last_serial = 9", False),
+        ("none:info.yanked = true", True),
+        ("none:info.yanked = false", False),
+        ('any:info.project_urls = .*"Código"', True),
+    ],
+)
+def test__regex_project__matches_non_string_values(
+    reset_regex_metadata_filters: None, rule: str, kept: bool
+) -> None:
+    mock_config(f"""\
+[plugins]
+enabled =
+    regex_project_metadata
+
+[regex_project_metadata]
+{rule}
+""")
+
+    plugins = bandersnatch.filter.LoadedFilters().filter_metadata_plugins()
+    pkg = Package("foo", 1)
+    pkg._metadata = {
+        "info": {"yanked": False, "project_urls": {"Código": "https://example.com"}},
+        "last_serial": 123,
+        "releases": {},
+    }
+    assert pkg.filter_metadata(plugins) is kept
+
+
+@pytest.mark.parametrize(
+    "rule",
+    ["none:release_file.yanked = true", r"any:release_file.size = \d{1,3}$"],
+)
+def test__regex_release_file__matches_non_string_values(
+    reset_regex_metadata_filters: None, rule: str
+) -> None:
+    mock_config(f"""\
+[plugins]
+enabled =
+    regex_release_file_metadata
+
+[regex_release_file_metadata]
+{rule}
+""")
+    plugins = bandersnatch.filter.LoadedFilters().filter_release_file_plugins()
+    pkg = _release_files("foo-1.0.tar.gz", "foo-1.0.zip")
+    old, new = pkg.releases["1.0"]
+    old.update(yanked=True, size=5000)
+    new.update(yanked=False, size=500)
+
+    pkg.filter_all_releases_files(plugins)
+
+    assert pkg.releases["1.0"] == [new]
+
+
+def _circular() -> list[Any]:
+    value: list[Any] = []
+    value.append(value)
+    return value
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        ("foo", "foo"),
+        (b"foo", "foo"),
+        (True, "true"),
+        (5000, "5000"),
+        ({"Código": 1}, '{"Código": 1}'),
+        (b"\xff", None),
+        ({1, 2}, None),
+        (_circular(), None),
+    ],
+)
+def test__regex__value_as_text(
+    value: Any, text: str | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="bandersnatch"):
+        assert RegexProjectMetadataFilter._value_as_text(value) == text
+    assert ("Not matching" in caplog.text) is (text is None)
 
 
 @pytest.fixture
