@@ -3,6 +3,7 @@
 ## Bug Fixes
 
 - Log why a package was not synced when the error is a `TypeError` or `ValueError`, such as an untrusted TLS certificate, invalid JSON or an invalid upload time. `mirror`, `sync` and `verify --json-update` used to skip the package without a reason in the log, and `stop-on-error` did not stop on these errors or on a checksum mismatch. `PR #2485`
+- Read a UTF-32 requirements file for the allowlist as UTF-32. Its little-endian byte order mark starts with the UTF-16 one, so the file was decoded as UTF-16 and parsing failed on the NUL characters. `PR #2494`
 
 # 8.6.0
 
