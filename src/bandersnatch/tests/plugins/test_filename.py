@@ -268,6 +268,12 @@ def test_exclude_linux_platform_tags() -> None:
         ("py2 py3", "foobar-1.0-py2.py3-none-any.whl", True),
         ("py2", "foobar-1.0-py2-none-any.whl", True),
         ("py2", "foobar-1.0-py2.7.egg", True),
+        # Python versions are not limited to a fixed list
+        ("py3.15", "foobar-1.0-cp315-cp315-manylinux_2_28_x86_64.whl", True),
+        ("py3.15", "foobar-1.0-cp315-cp315t-win_amd64.whl", True),
+        ("py3.15", "foobar-1.0-cp315-abi3-win_amd64.whl", False),
+        ("py3.15", "foobar-1.0-cp314-cp314-win_amd64.whl", False),
+        ("py3.1", "foobar-1.0-cp315-cp315-win_amd64.whl", False),
     ],
 )
 def test_exclude_python_version_keeps_wheels_for_other_versions(
@@ -281,6 +287,60 @@ def test_exclude_python_version_keeps_wheels_for_other_versions(
     release_file = {"packagetype": "bdist_wheel", "filename": filename}
 
     assert plugin.filter({"release_file": release_file}) is not excluded
+
+
+def test_exclude_platform_ignores_comments(caplog: pytest.LogCaptureFixture) -> None:
+    """The "in" of a comment used to match "linux" and drop all Linux wheels"""
+    mock_config(
+        "[plugins]\nenabled = exclude_platform\n[blocklist]\nplatforms =\n"
+        "    windows  # nobody uses it in the office\n"
+        "    # nor macos\n"
+        "    py2.7 py3.6# end of life\n"
+    )
+    plugin = filename_name.ExcludePlatformFilter()
+
+    kept = [
+        tag
+        for tag in (
+            "cp314-cp314-manylinux_2_28_x86_64",
+            "cp314-cp314-macosx_11_0_arm64",
+            "cp314-cp314-win_amd64",
+            "cp27-cp27m-manylinux1_x86_64",
+            "cp36-cp36m-manylinux1_x86_64",
+        )
+        if plugin.filter({
+            "release_file": {
+                "packagetype": "bdist_wheel",
+                "filename": f"foobar-1.0-{tag}.whl",
+            }
+        })
+    ]
+
+    assert kept == [
+        "cp314-cp314-manylinux_2_28_x86_64",
+        "cp314-cp314-macosx_11_0_arm64",
+    ]
+    assert "unknown platform" not in caplog.text
+
+
+def test_exclude_platform_warns_about_unknown_platforms(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    mock_config(
+        "[plugins]\nenabled = exclude_platform\n"
+        "[blocklist]\nplatforms = macos, lin py310 Windows FreeBSD py3.10 arm64\n"
+    )
+    plugin = filename_name.ExcludePlatformFilter()
+
+    assert [r.message for r in caplog.records if r.levelname == "WARNING"] == [
+        f"Plugin exclude_platform: ignoring unknown platform {name!r}"
+        for name in ("macos,", "lin", "py310")
+    ]
+    release_file = {
+        "packagetype": "bdist_wheel",
+        "filename": "foobar-1.0-cp314-cp314-manylinux_2_28_x86_64.whl",
+    }
+    assert plugin.filter({"release_file": release_file})
 
 
 @pytest.mark.asyncio
