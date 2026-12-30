@@ -555,7 +555,9 @@ class S3Storage(StoragePlugin):
                 yield tf
             except BaseException:
                 # A failed write must not leave the partial temporary file
-                # behind on local disk.
+                # behind on local disk. Close first: Windows cannot
+                # unlink a file that is still open.
+                tf.close()
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(tf.name)
                 raise

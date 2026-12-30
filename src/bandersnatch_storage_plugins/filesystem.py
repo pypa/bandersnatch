@@ -97,7 +97,9 @@ class FilesystemStorage(StoragePlugin):
                 yield f
             except BaseException:
                 # A failed write must not leave the partial temporary file
-                # behind in the mirror directory.
+                # behind in the mirror directory. Close first: Windows
+                # cannot unlink a file that is still open.
+                f.close()
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(filepath_tmp)
                 raise
@@ -132,7 +134,9 @@ class FilesystemStorage(StoragePlugin):
                 yield tf
             except BaseException:
                 # A failed write must not leave the partial temporary file
-                # behind in the mirror directory.
+                # behind in the mirror directory. Close first: Windows
+                # cannot unlink a file that is still open.
+                tf.close()
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(tf.name)
                 raise

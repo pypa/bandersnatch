@@ -188,7 +188,9 @@ def rewrite(
             yield f
         except BaseException:
             # A failed write must not leave the partial temporary file
-            # behind in the mirror directory.
+            # behind in the mirror directory. Close first: Windows
+            # cannot unlink a file that is still open.
+            f.close()
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(filepath_tmp)
             raise
