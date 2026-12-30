@@ -1003,9 +1003,7 @@ class BandersnatchMirror(Mirror):
         deferred_exception = None
         for release_file in package.release_files:
             release_path, download_urls = self.populate_download_urls(release_file)
-            upload_time = datetime.datetime.fromisoformat(
-                release_file["upload_time_iso_8601"].replace("Z", "+00:00")
-            )
+            upload_time = utils.release_file_upload_time(release_file)
             metadata_digest = (
                 utils.find_core_metadata_digest(release_file, self.digest_name)
                 if self.core_metadata_save

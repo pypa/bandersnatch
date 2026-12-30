@@ -1,3 +1,4 @@
+import datetime
 import os
 import os.path
 import re
@@ -12,6 +13,7 @@ from bandersnatch.utils import (  # isort:skip
     convert_url_to_path,
     find_core_metadata_digest,
     hash,
+    release_file_upload_time,
     local_release_file_path,
     supported_digests,
     parse_version,
@@ -179,3 +181,39 @@ def test_parse_version() -> None:
     assert versions_list == parse_version(version_str)
     assert "-cp36-" in parse_version(version_str)
     assert "-py3.6." in parse_version(version_str)
+
+
+@pytest.mark.parametrize(
+    "release_file,expected",
+    [
+        (
+            {"upload_time_iso_8601": "2018-10-01T15:24:37.255645Z"},
+            datetime.datetime(2018, 10, 1, 15, 24, 37, 255645, tzinfo=datetime.UTC),
+        ),
+        (
+            {"upload_time_iso_8601": "2018-10-01T15:24:37+02:00"},
+            datetime.datetime(
+                2018,
+                10,
+                1,
+                15,
+                24,
+                37,
+                tzinfo=datetime.timezone(datetime.timedelta(hours=2)),
+            ),
+        ),
+        ({}, datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)),
+        (
+            {"upload_time_iso_8601": None},
+            datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC),
+        ),
+        (
+            {"upload_time_iso_8601": ""},
+            datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC),
+        ),
+    ],
+)
+def test_release_file_upload_time(
+    release_file: dict, expected: datetime.datetime
+) -> None:
+    assert release_file_upload_time(release_file) == expected
