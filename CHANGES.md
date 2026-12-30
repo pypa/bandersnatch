@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- Exclude `bandersnatch.tests` from built wheels while keeping tests in the source distribution. `PR #2500`
+
 # 8.6.1
 
 ## Bug Fixes
