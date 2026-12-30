@@ -117,6 +117,22 @@ def find_core_metadata_digest(
     return None
 
 
+EPOCH_UPLOAD_TIME = "1970-01-01T00:00:00Z"
+
+
+def release_file_upload_time(release_file: dict[str, Any]) -> datetime:
+    """Return the upload time a release file carries, as an aware datetime.
+
+    An index that leaves upload_time_iso_8601 out of a release file, or sets
+    it to null, used to raise KeyError or AttributeError and take the whole
+    package down with it. Such a file is treated as uploaded at the epoch,
+    which is how verify already read a missing value."""
+    raw_time = release_file.get("upload_time_iso_8601")
+    if not isinstance(raw_time, str) or not raw_time:
+        raw_time = EPOCH_UPLOAD_TIME
+    return datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+
+
 def hash(path: Path, function: str = "sha256") -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(

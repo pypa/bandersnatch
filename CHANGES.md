@@ -2,6 +2,7 @@
 
 ## Bug Fixes
 
+- `sync_release_files` and `verify` now read a release file's upload time through one helper. A release file that leaves `upload_time_iso_8601` out made the sync fail with `KeyError`, and one that sets it to null failed with `AttributeError`; a null value also failed `verify`. Such a file is now treated as uploaded at the epoch, which is how `verify` already read a missing value. `PR #2499`
 - `bandersnatch delete` with `hash-index = true` no longer removes the simple pages of other projects when the project has a one-character name. `delete q` used to remove all of `simple/q`, which also holds projects such as `qrcode` and `quart`. `PR #2498`
 
 # 8.6.1
