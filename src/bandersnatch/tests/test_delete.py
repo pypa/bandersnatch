@@ -249,6 +249,19 @@ async def test_delete_simple_page() -> None:
 
 
 @pytest.mark.asyncio
+async def test_delete_simple_page_keeps_hash_index_letter_folder() -> None:
+    with TemporaryDirectory() as td:
+        td_path = Path(td)
+        for package in ("q", "qrcode"):
+            page_dir = td_path / "q" / package
+            page_dir.mkdir(parents=True)
+            (page_dir / "index.html").touch()
+        await delete_simple_page(td_path, "q", hash_index=True, dry_run=False)
+        assert not (td_path / "q" / "q").exists()
+        assert (td_path / "q" / "qrcode" / "index.html").exists()
+
+
+@pytest.mark.asyncio
 async def test_delete_package_json_not_exists(
     mirror: BandersnatchMirror, monkeypatch: MonkeyPatch
 ) -> None:
