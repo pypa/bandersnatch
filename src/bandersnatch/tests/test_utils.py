@@ -188,9 +188,7 @@ def test_parse_version() -> None:
     [
         (
             {"upload_time_iso_8601": "2018-10-01T15:24:37.255645Z"},
-            datetime.datetime(
-                2018, 10, 1, 15, 24, 37, 255645, tzinfo=datetime.UTC
-            ),
+            datetime.datetime(2018, 10, 1, 15, 24, 37, 255645, tzinfo=datetime.UTC),
         ),
         (
             {"upload_time_iso_8601": "2018-10-01T15:24:37+02:00"},

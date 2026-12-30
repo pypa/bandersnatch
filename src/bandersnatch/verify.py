@@ -1,7 +1,6 @@
 import argparse
 import asyncio
 import concurrent.futures
-import datetime
 import hashlib
 import json
 import logging
