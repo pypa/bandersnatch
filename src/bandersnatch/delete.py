@@ -56,7 +56,11 @@ async def delete_simple_page(
     simple_index = simple_dir / "index.html"
     hashed_simple_dir = simple_base_path / package[0] / package
     hashed_index = hashed_simple_dir / "index.html"
-    folders_to_clean = [simple_dir]
+    folders_to_clean = []
+    # With hash-index, simple/q holds every project that starts with "q", so it
+    # must stay when the project "q" is deleted.
+    if not hash_index or simple_dir != hashed_simple_dir.parent:
+        folders_to_clean.append(simple_dir)
     if hash_index:
         if hashed_index.exists():
             hashed_index.unlink()

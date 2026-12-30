@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- `bandersnatch delete` with `hash-index = true` no longer removes the simple pages of other projects when the project has a one-character name. `delete q` used to remove all of `simple/q`, which also holds projects such as `qrcode` and `quart`. `PR #2498`
+
 # 8.6.1
 
 ## Bug Fixes
