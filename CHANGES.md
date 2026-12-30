@@ -1,5 +1,9 @@
 # Unreleased
 
+## Bug Fixes
+
+- `sync_release_files` and `verify` now read a release file's upload time through one helper. A release file that leaves `upload_time_iso_8601` out made the sync fail with `KeyError`, and one that sets it to null failed with `AttributeError`; a null value also failed `verify`. Such a file is now treated as uploaded at the epoch, which is how `verify` already read a missing value.
+
 # 8.6.1
 
 ## Bug Fixes

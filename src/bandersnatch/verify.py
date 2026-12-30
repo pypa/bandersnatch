@@ -26,7 +26,11 @@ from .master import Master
 from .mirror import fetch_and_store
 from .package import Package
 from .storage import PATH_TYPES, FileSpec, Storage, storage_backend_plugins
-from .utils import find_core_metadata_digest, local_release_file_path
+from .utils import (
+    find_core_metadata_digest,
+    local_release_file_path,
+    release_file_upload_time,
+)
 
 if TYPE_CHECKING:
     import sqlite3
@@ -471,10 +475,7 @@ async def verify(
                 if path is not None:
                     unverifiable += [path, path.with_name(f"{path.name}.metadata")]
                 continue
-            raw_time = jpkg.get("upload_time_iso_8601", "1970-01-01T00:00:00Z")
-            upload_time = datetime.datetime.fromisoformat(
-                raw_time.replace("Z", "+00:00")
-            )
+            upload_time = release_file_upload_time(jpkg)
             release_path = local_release_file_path(
                 mirror_base_path / "web", jpkg["url"]
             )

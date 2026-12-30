@@ -1,3 +1,4 @@
+import datetime
 import errno
 import json
 import os.path
@@ -1228,6 +1229,47 @@ def test_is_file_name_too_long() -> None:
     assert _is_file_name_too_long(windows_error)
     assert not _is_file_name_too_long(OSError(errno.EACCES, "Permission denied"))
     assert not _is_file_name_too_long(ValueError("not an OS error"))
+
+
+def _package_with_upload_time(upload_time: Any) -> Package:
+    release_file: dict[str, Any] = {
+        "url": "https://pypi.example.com/packages/any/f/foo/foo-0.1.tar.gz",
+        "filename": "foo-0.1.tar.gz",
+        "digests": {
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "size": "0",
+    }
+    if upload_time is not ...:
+        release_file["upload_time_iso_8601"] = upload_time
+    package = Package("foo", serial=1)
+    package._metadata = {
+        "info": {"name": "foo", "version": "0.1"},
+        "last_serial": 1,
+        "releases": {"0.1": [release_file]},
+    }
+    return package
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("upload_time", [..., None], ids=["missing", "null"])
+async def test_sync_release_files_tolerates_a_missing_upload_time(
+    mirror: BandersnatchMirror,
+    mocker: MockerFixture,
+    upload_time: Any,
+) -> None:
+    """An index that leaves upload_time_iso_8601 out, or sets it to null, must
+    not take the package down: the file is downloaded and stamped with the
+    epoch, which is how verify already read a missing value."""
+    download = mocker.patch.object(
+        BandersnatchMirror, "download_file", return_value=None, autospec=True
+    )
+
+    await mirror.sync_release_files(_package_with_upload_time(upload_time))
+
+    assert download.call_args.args[3] == datetime.datetime(
+        1970, 1, 1, tzinfo=datetime.timezone.utc
+    )
 
 
 @pytest.mark.asyncio
