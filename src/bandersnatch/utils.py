@@ -184,7 +184,14 @@ def rewrite(
         mode=mode, prefix=f".{filename}.", delete=False, dir=base_dir, **kw
     ) as f:
         filepath_tmp = f.name
-        yield f
+        try:
+            yield f
+        except BaseException:
+            # A failed write must not leave the partial temporary file
+            # behind in the mirror directory.
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(filepath_tmp)
+            raise
 
     if not os.path.exists(filepath_tmp):
         # Allow our clients to remove the file in case it doesn't want it to be

@@ -551,12 +551,21 @@ class S3Storage(StoragePlugin):
             prefix=f"{os.path.basename(filename)}.",
             **kw,
         ) as tf:
-            yield tf
+            try:
+                yield tf
+            except BaseException:
+                # A failed write must not leave the partial temporary file
+                # behind on local disk.
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tf.name)
+                raise
             if not os.path.exists(tf.name):
                 return
             local_filename_tmp = pathlib.Path(tf.name)
-        self.copy_local_file(str(local_filename_tmp), str(filename))
-        local_filename_tmp.unlink()
+        try:
+            self.copy_local_file(str(local_filename_tmp), str(filename))
+        finally:
+            local_filename_tmp.unlink(missing_ok=True)
 
     def copy_local_file(self, source: PATH_TYPES, dest: PATH_TYPES) -> None:
         """Copy the contents of a local file to a destination in S3"""

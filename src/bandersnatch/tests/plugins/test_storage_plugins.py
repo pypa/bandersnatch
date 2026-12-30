@@ -275,6 +275,32 @@ def test_rewrite(storage_env: StorageTestEnv) -> None:
     assert target_file.read_text().strip() == replace_with
 
 
+def test_rewrite_failure_leaves_no_temporary_file(
+    storage_env: StorageTestEnv,
+) -> None:
+    target_file = storage_env.mirror_base_path / "example.txt"
+    target_file.write_text("sample text")
+    with pytest.raises(RuntimeError, match="boom"):
+        with storage_env.plugin.rewrite(target_file) as fh:
+            fh.write("partial")
+            raise RuntimeError("boom")
+    assert target_file.read_text() == "sample text"
+    assert not list(storage_env.mirror_base_path.glob(".example.txt.*"))
+
+
+def test_update_safe_failure_leaves_no_temporary_file(
+    storage_env: StorageTestEnv,
+) -> None:
+    target_file = storage_env.mirror_base_path / "example.txt"
+    target_file.write_text("sample text")
+    with pytest.raises(RuntimeError, match="boom"):
+        with storage_env.plugin.update_safe(target_file, mode="w") as fh:
+            fh.write("partial")
+            raise RuntimeError("boom")
+    assert target_file.read_text() == "sample text"
+    assert not list(storage_env.mirror_base_path.glob("example.txt.*"))
+
+
 def test_update_safe(storage_env: StorageTestEnv) -> None:
     target_file = storage_env.mirror_base_path / "example.txt"
     replace_with = "new text"

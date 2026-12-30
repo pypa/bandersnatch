@@ -93,7 +93,14 @@ class FilesystemStorage(StoragePlugin):
             mode=mode, prefix=f".{filename}.", delete=False, dir=base_dir, **kw
         ) as f:
             filepath_tmp = f.name
-            yield f
+            try:
+                yield f
+            except BaseException:
+                # A failed write must not leave the partial temporary file
+                # behind in the mirror directory.
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(filepath_tmp)
+                raise
 
         if not self.exists(filepath_tmp):
             # Allow our clients to remove the file in case it doesn't want it to be
@@ -121,7 +128,14 @@ class FilesystemStorage(StoragePlugin):
         ) as tf:
             if self.exists(filename):
                 os.chmod(tf.name, os.stat(filename).st_mode & 0o7777)
-            yield tf
+            try:
+                yield tf
+            except BaseException:
+                # A failed write must not leave the partial temporary file
+                # behind in the mirror directory.
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(tf.name)
+                raise
             if not self.exists(tf.name):
                 return
             filename_tmp = tf.name
