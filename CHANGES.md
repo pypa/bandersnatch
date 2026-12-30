@@ -8,6 +8,7 @@
 - `regex_project_metadata` and `regex_release_file_metadata` can match values that are not strings, such as `yanked`, `size` and `last_serial`. They are matched as written in JSON, so `none:release_file.yanked = true` drops yanked files. Such a pattern used to raise an error, so the whole package was skipped. `PR #2486`
 - Accept a trailing slash in `root_uri` and `download-mirror`, as the documentation examples write them. File URLs used to get a double slash (`https://files.pythonhosted.org//packages/...`), which files.pythonhosted.org answers with 404. `PR #2496`
 - The PEP 691 JSON simple page gives the reason a file was yanked, as the HTML page does. It used to write only `true`, so pip showed `Reason for being yanked: <none given>`. `PR #2495`
+- `bandersnatch delete` with `hash-index = true` no longer removes the simple pages of other projects when the project has a one-character name. `delete q` used to remove all of `simple/q`, which also holds projects such as `qrcode` and `quart`. `PR #NNNN`
 
 ## CI / test
 
