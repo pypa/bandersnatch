@@ -189,7 +189,7 @@ def test_parse_version() -> None:
         (
             {"upload_time_iso_8601": "2018-10-01T15:24:37.255645Z"},
             datetime.datetime(
-                2018, 10, 1, 15, 24, 37, 255645, tzinfo=datetime.timezone.utc
+                2018, 10, 1, 15, 24, 37, 255645, tzinfo=datetime.UTC
             ),
         ),
         (
@@ -204,14 +204,14 @@ def test_parse_version() -> None:
                 tzinfo=datetime.timezone(datetime.timedelta(hours=2)),
             ),
         ),
-        ({}, datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)),
+        ({}, datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)),
         (
             {"upload_time_iso_8601": None},
-            datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc),
+            datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC),
         ),
         (
             {"upload_time_iso_8601": ""},
-            datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc),
+            datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC),
         ),
     ],
 )

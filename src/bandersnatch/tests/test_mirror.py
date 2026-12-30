@@ -1268,7 +1268,7 @@ async def test_sync_release_files_tolerates_a_missing_upload_time(
     await mirror.sync_release_files(_package_with_upload_time(upload_time))
 
     assert download.call_args.args[3] == datetime.datetime(
-        1970, 1, 1, tzinfo=datetime.timezone.utc
+        1970, 1, 1, tzinfo=datetime.UTC
     )
 
 
