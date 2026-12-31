@@ -205,7 +205,9 @@ async def test_delete_packages_reads_the_json_through_the_storage_backend() -> N
         json_full_path = json_path / "cooper"
         real_plugins = delete_module.storage_backend_plugins
 
-        def backend_serving_json(*plugin_args: Any, **plugin_kwargs: Any) -> Iterator[Any]:
+        def backend_serving_json(
+            *plugin_args: Any, **plugin_kwargs: Any
+        ) -> Iterator[Any]:
             backend = next(iter(real_plugins(*plugin_args, **plugin_kwargs)))
 
             class BackendWithJSON:
