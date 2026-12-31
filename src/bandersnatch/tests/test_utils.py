@@ -135,6 +135,8 @@ def test_rewrite_fails(tmpdir: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         with rewrite("sample", "r") as f:
             f.write("csdf")
     assert open("sample").read() == "bsdf"
+    # The partial temporary file is not left behind.
+    assert os.listdir(".") == ["sample"]
 
 
 def test_rewrite_nonexisting_file(

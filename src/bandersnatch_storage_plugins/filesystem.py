@@ -13,6 +13,7 @@ from typing import IO, Any
 import filelock
 
 from bandersnatch.storage import PATH_TYPES, StoragePlugin
+from bandersnatch.utils import remove_on_failure
 
 logger = logging.getLogger("bandersnatch")
 
@@ -89,10 +90,11 @@ class FilesystemStorage(StoragePlugin):
         # Change naming format to be more friendly with distributed POSIX
         # filesystems like GlusterFS that hash based on filename
         # GlusterFS ignore '.' at the start of filenames and this avoid rehashing
-        with tempfile.NamedTemporaryFile(
+        f = tempfile.NamedTemporaryFile(
             mode=mode, prefix=f".{filename}.", delete=False, dir=base_dir, **kw
-        ) as f:
-            filepath_tmp = f.name
+        )
+        filepath_tmp = f.name
+        with remove_on_failure(filepath_tmp), f:
             yield f
 
         if not self.exists(filepath_tmp):
@@ -113,12 +115,13 @@ class FilesystemStorage(StoragePlugin):
         want to have it updated.
 
         """
-        with tempfile.NamedTemporaryFile(
+        tf = tempfile.NamedTemporaryFile(
             dir=os.path.dirname(filename),
             delete=False,
             prefix=f"{os.path.basename(filename)}.",
             **kw,
-        ) as tf:
+        )
+        with remove_on_failure(tf.name), tf:
             if self.exists(filename):
                 os.chmod(tf.name, os.stat(filename).st_mode & 0o7777)
             yield tf

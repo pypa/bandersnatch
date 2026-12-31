@@ -1,5 +1,6 @@
 import os
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -27,6 +28,27 @@ def test_update_safe(s3_mock: S3Path) -> None:
     ) as fp:
         fp.write("flask\n")
     assert s3.S3Path(f"/{s3_mock.bucket}/todo").read_text() == "flask\n"
+
+
+@pytest.mark.parametrize("fail_upload", [False, True])
+def test_update_safe_failure_leaves_no_temporary_file(
+    s3_mock: S3Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_upload: bool,
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    backend = s3.S3Storage()
+    error = mock.Mock(side_effect=RuntimeError("boom"))
+    if fail_upload:
+        monkeypatch.setattr(backend, "copy_local_file", error)
+    with pytest.raises(RuntimeError, match="boom"):
+        with backend.update_safe(f"/{s3_mock.bucket}/todo", mode="w") as fp:
+            fp.write("partial")
+            if not fail_upload:
+                error()
+    assert not list(tmp_path.glob("todo.*"))
+    assert not s3.S3Path(f"/{s3_mock.bucket}/todo").exists()
 
 
 def test_path_mkdir(s3_mock: S3Path) -> None:
@@ -1543,3 +1565,28 @@ async def test_verify_files_s3_dry_run_logs_legacy_backfill(
 
     assert bad == []
     assert "[DRY RUN] would back-fill sha256 metadata" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrupt", [False, True])
+async def test_verify_files_s3_unknown_size(s3_mock: S3Path, corrupt: bool) -> None:
+    """A core metadata file has no known size, so only its digest is compared."""
+    import hashlib
+
+    from bandersnatch.storage import FileSpec
+
+    backend = s3.S3Storage()
+    content = b"Metadata-Version: 2.1\n"
+    path = f"/{s3_mock.bucket}/web/packages/aa/bb/pkg-1.0.whl.metadata"
+    backend.write_file(path, b"corrupt" if corrupt else content)
+
+    spec = FileSpec(
+        path=s3.S3Path(path),
+        url="https://example.com/pkg-1.0.whl.metadata",
+        filename="pkg-1.0.whl.metadata",
+        size=0,
+        digests={"sha256": hashlib.sha256(content).hexdigest()},
+        upload_time=datetime(2024, 1, 1, tzinfo=UTC),
+    )
+    bad = [s async for s in backend.verify_files([spec])]
+    assert bad == ([spec] if corrupt else [])

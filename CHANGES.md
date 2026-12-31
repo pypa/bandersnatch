@@ -2,7 +2,10 @@
 
 ## Bug Fixes
 
-- `bandersnatch delete` reads a package's saved JSON through the storage backend instead of the local filesystem. On an S3 mirror the local check always failed, so the release files and their core metadata were never deleted while the JSON and simple pages were, with only an info line to show for it. `PR #2504`
+- A failed write through `rewrite()` or `update_safe()` no longer leaves the partial temporary file (`.index.html.<random>` and the like) behind in the mirror directory. Repeated failures used to accumulate them there. `PR #2502`
+- `verify` with the S3 backend no longer downloads every core metadata (`.metadata`) file again on each run. PyPI gives no size for these files, and the S3 check compared the stored size with 0. `PR #2503`
+- `exclude_platform` accepts any Python version, so `py3.15` works. The list stopped at `py3.14`, and a later version was ignored without a message. A comment after a platform (`windows  # note`) is now left out, as in `[blocklist] packages`. Its words used to be read as platforms, and `in` matched `linux`, which dropped every Linux wheel. Any other unknown value is logged as a warning. `PR #2501`
+- `bandersnatch delete` now asks the storage backend for a package's saved JSON in both places, the way it already read the file. The second check used a local `Path.exists()`, so the two checks could disagree when the backend does not hand back local paths. `PR #2504`
 - Exclude `bandersnatch.tests` from built wheels while keeping tests in the source distribution. `PR #2500`
 - `sync_release_files` and `verify` now read a release file's upload time through one helper. A release file that leaves `upload_time_iso_8601` out made the sync fail with `KeyError`, and one that sets it to null failed with `AttributeError`; a null value also failed `verify`. Such a file is now treated as uploaded at the epoch, which is how `verify` already read a missing value. `PR #2499`
 - `bandersnatch delete` with `hash-index = true` no longer removes the simple pages of other projects when the project has a one-character name. `delete q` used to remove all of `simple/q`, which also holds projects such as `qrcode` and `quart`. `PR #2498`

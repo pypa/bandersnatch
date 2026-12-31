@@ -1,10 +1,12 @@
 import io
 import os
 from argparse import Namespace
+from collections.abc import Iterator
 from configparser import ConfigParser
 from json import dumps, loads
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlparse
 
@@ -170,8 +172,8 @@ async def test_delete_packages() -> None:
 
 @pytest.mark.asyncio
 async def test_delete_packages_reads_the_json_through_the_storage_backend() -> None:
-    """On S3 the JSON lives only in the bucket, so a local ``Path.exists()``
-    check found nothing and the release files were never cleaned up."""
+    """Both JSON checks go through the backend, so a backend that serves the
+    JSON without it being on the local filesystem still cleans up the blobs."""
     args = _fake_args()
     args.pypi_packages = ["cooper"]
     args.dry_run = False
@@ -199,23 +201,23 @@ async def test_delete_packages_reads_the_json_through_the_storage_backend() -> N
         assert blob_paths
 
         # The JSON is served by the backend only: it is deliberately absent
-        # from the local filesystem, as it is with the S3 backend.
+        # from the local filesystem.
         json_full_path = json_path / "cooper"
         real_plugins = delete_module.storage_backend_plugins
 
-        def backend_serving_json(*plugin_args, **plugin_kwargs):
+        def backend_serving_json(*plugin_args: Any, **plugin_kwargs: Any) -> Iterator[Any]:
             backend = next(iter(real_plugins(*plugin_args, **plugin_kwargs)))
 
             class BackendWithJSON:
-                def __getattr__(self, name):
+                def __getattr__(self, name: str) -> Any:
                     return getattr(backend, name)
 
-                def exists(self, path):
+                def exists(self, path: Any) -> bool:
                     if Path(path) == json_full_path:
                         return True
                     return backend.exists(path)
 
-                def open_file(self, path, *args, **kwargs):
+                def open_file(self, path: Any, *args: Any, **kwargs: Any) -> Any:
                     if Path(path) == json_full_path:
                         return io.StringIO(package_json_str)
                     return backend.open_file(path, *args, **kwargs)
