@@ -21,29 +21,8 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
     _packagetypes: list[str] = []
     _architectures_excluded: list[str] = []
 
-    _pythonversions = [
-        "py2",
-        "py2.4",
-        "py2.5",
-        "py2.6",
-        "py2.7",
-        "py3",
-        "py3.0",
-        "py3.1",
-        "py3.2",
-        "py3.3",
-        "py3.4",
-        "py3.5",
-        "py3.6",
-        "py3.7",
-        "py3.8",
-        "py3.9",
-        "py3.10",
-        "py3.11",
-        "py3.12",
-        "py3.13",
-        "py3.14",
-    ]
+    # Any major or minor version, so a new Python release needs no change here
+    _python_version = re.compile(r"py\d(\.\d+)?")
 
     _windowsPlatformTypes = [
         ".win32",
@@ -113,10 +92,13 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
             return
 
         try:
-            tags = self.blocklist["platforms"].split()
+            lines = self.blocklist["platforms"].splitlines()
         except KeyError:
             logger.error(f"Plugin {self.name}: missing platforms= setting")
             return
+
+        # Leave out inline comments, as [blocklist] packages does
+        tags = " ".join(line.partition("#")[0] for line in lines).split()
 
         for platform in tags:
             lplatform = platform.lower()
@@ -132,15 +114,15 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
                 self._patterns.extend(["macosx_", "macosx-"])
                 self._packagetypes.extend(["bdist_dmg"])
 
-            elif lplatform in "freebsd":
+            elif lplatform == "freebsd":
                 # concerns only very few files
                 self._patterns.extend([".freebsd", "-freebsd"])
 
-            elif lplatform in "linux":
+            elif lplatform == "linux":
                 self._patterns.extend(self._linuxPlatformTypes)
                 self._packagetypes.extend(["bdist_rpm"])
 
-            elif lplatform in self._pythonversions:
+            elif self._python_version.fullmatch(lplatform):
                 lversion = lplatform
                 self._python_patterns.extend(parse_version(lversion))
 
@@ -153,6 +135,11 @@ class ExcludePlatformFilter(FilterReleaseFilePlugin):
 
             elif lplatform in self._linuxPlatformTypes:
                 self._patterns.extend([lplatform])
+
+            else:
+                logger.warning(
+                    f"Plugin {self.name}: ignoring unknown platform {platform!r}"
+                )
 
         logger.info(
             f"Initialized {self.name} plugin with "

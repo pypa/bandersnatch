@@ -518,7 +518,7 @@ To drop all 64-bit ARM builds, list both `aarch64` and `arm64`. To drop all 64-b
 Available python versions are:
 
 - `py2`, `py2.4` ~ `py2.7`
-- `py3`, `py3.0` ~ `py3.14`
+- `py3`, `py3.0` and every later minor version, such as `py3.15`
 
 The bare `py2` / `py3` filter values match wheels that target a major version
 without specifying a minor (e.g. `py3-none-any.whl`). These are tracked
@@ -530,6 +530,9 @@ ABI wheels such as `cp37-abi3` run on every later CPython too, so listing Python
 versions never excludes them. `py2.py3` wheels are excluded only if you list both
 `py2` and `py3`. Platform and architecture keywords still apply to all of these
 wheels.
+
+A line can end with a comment (`py2.7  # end of life`). Any other value is
+ignored, and a warning in the log names it.
 
 ## Keep only latest releases
 
