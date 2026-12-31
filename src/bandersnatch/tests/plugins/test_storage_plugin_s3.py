@@ -1543,3 +1543,28 @@ async def test_verify_files_s3_dry_run_logs_legacy_backfill(
 
     assert bad == []
     assert "[DRY RUN] would back-fill sha256 metadata" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("corrupt", [False, True])
+async def test_verify_files_s3_unknown_size(s3_mock: S3Path, corrupt: bool) -> None:
+    """A core metadata file has no known size, so only its digest is compared."""
+    import hashlib
+
+    from bandersnatch.storage import FileSpec
+
+    backend = s3.S3Storage()
+    content = b"Metadata-Version: 2.1\n"
+    path = f"/{s3_mock.bucket}/web/packages/aa/bb/pkg-1.0.whl.metadata"
+    backend.write_file(path, b"corrupt" if corrupt else content)
+
+    spec = FileSpec(
+        path=s3.S3Path(path),
+        url="https://example.com/pkg-1.0.whl.metadata",
+        filename="pkg-1.0.whl.metadata",
+        size=0,
+        digests={"sha256": hashlib.sha256(content).hexdigest()},
+        upload_time=datetime(2024, 1, 1, tzinfo=UTC),
+    )
+    bad = [s async for s in backend.verify_files([spec])]
+    assert bad == ([spec] if corrupt else [])
