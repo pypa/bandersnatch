@@ -2,6 +2,7 @@
 
 ## Bug Fixes
 
+- `exclude_platform` accepts any Python version, so `py3.15` works. The list stopped at `py3.14`, and a later version was ignored without a message. A comment after a platform (`windows  # note`) is now left out, as in `[blocklist] packages`. Its words used to be read as platforms, and `in` matched `linux`, which dropped every Linux wheel. Any other unknown value is logged as a warning. `PR #2501`
 - Exclude `bandersnatch.tests` from built wheels while keeping tests in the source distribution. `PR #2500`
 - `sync_release_files` and `verify` now read a release file's upload time through one helper. A release file that leaves `upload_time_iso_8601` out made the sync fail with `KeyError`, and one that sets it to null failed with `AttributeError`; a null value also failed `verify`. Such a file is now treated as uploaded at the epoch, which is how `verify` already read a missing value. `PR #2499`
 - `bandersnatch delete` with `hash-index = true` no longer removes the simple pages of other projects when the project has a one-character name. `delete q` used to remove all of `simple/q`, which also holds projects such as `qrcode` and `quart`. `PR #2498`
