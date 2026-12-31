@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from s3path.accessor import _S3DirEntry
 
 from bandersnatch.storage import PATH_TYPES, FileSpec, ReleaseFileStatus, StoragePlugin
+from bandersnatch.utils import remove_on_failure
 
 logger = logging.getLogger("bandersnatch")
 
@@ -546,17 +547,20 @@ class S3Storage(StoragePlugin):
         Clients are allowed to delete the tmpfile to signal that they don't
         want to have it updated.
         """
-        with tempfile.NamedTemporaryFile(
+        tf = tempfile.NamedTemporaryFile(
             delete=False,
             prefix=f"{os.path.basename(filename)}.",
             **kw,
-        ) as tf:
+        )
+        with remove_on_failure(tf.name), tf:
             yield tf
             if not os.path.exists(tf.name):
                 return
             local_filename_tmp = pathlib.Path(tf.name)
-        self.copy_local_file(str(local_filename_tmp), str(filename))
-        local_filename_tmp.unlink()
+        try:
+            self.copy_local_file(str(local_filename_tmp), str(filename))
+        finally:
+            local_filename_tmp.unlink(missing_ok=True)
 
     def copy_local_file(self, source: PATH_TYPES, dest: PATH_TYPES) -> None:
         """Copy the contents of a local file to a destination in S3"""
