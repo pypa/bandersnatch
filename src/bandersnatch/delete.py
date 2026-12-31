@@ -125,7 +125,10 @@ async def delete_packages(config: ConfigParser, args: Namespace, master: Master)
             else:
                 logger.error(f"{json_full_path} does not exist. Pulling from PyPI")
                 await get_latest_json(master, json_full_path, storage_backend, executor)
-        if not json_full_path.exists():
+        # Ask the storage backend, not the local filesystem: on S3 the JSON is
+        # only ever in the bucket, so a Path.exists() check skipped the blob
+        # cleanup for every package.
+        if not storage_backend.exists(json_full_path):
             logger.info(
                 f"No json file for {package} found, skipping blob file cleaning"
             )
