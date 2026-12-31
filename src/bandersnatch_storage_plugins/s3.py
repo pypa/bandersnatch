@@ -898,7 +898,8 @@ class S3Storage(StoragePlugin):
                         bucket,
                         key,
                         head,
-                        size=spec.size,
+                        # 0 means unknown, as for core metadata files
+                        size=spec.size or head["ContentLength"],
                         upload_time=spec.upload_time,
                         digest=expected_hash,
                         compare_method=compare,
