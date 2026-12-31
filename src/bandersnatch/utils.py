@@ -164,6 +164,22 @@ def find(root: Path | str, dirs: bool = True) -> str:
 
 
 @contextlib.contextmanager
+def remove_on_failure(path: str) -> Generator[None]:
+    """Remove a temporary file if the block that writes it raises.
+
+    Enter this before the file itself, so the file is closed first. Closing
+    flushes, which can fail too (e.g. on a full disk), and Windows cannot unlink
+    a file that is still open.
+    """
+    try:
+        yield
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+        raise
+
+
+@contextlib.contextmanager
 def rewrite(
     filepath: str | Path, mode: str = "w", **kw: Any
 ) -> Generator[IO, None, None]:
@@ -180,20 +196,12 @@ def rewrite(
     # Change naming format to be more friendly with distributed POSIX
     # filesystems like GlusterFS that hash based on filename
     # GlusterFS ignore '.' at the start of filenames and this avoid rehashing
-    with tempfile.NamedTemporaryFile(
+    f = tempfile.NamedTemporaryFile(
         mode=mode, prefix=f".{filename}.", delete=False, dir=base_dir, **kw
-    ) as f:
-        filepath_tmp = f.name
-        try:
-            yield f
-        except BaseException:
-            # A failed write must not leave the partial temporary file
-            # behind in the mirror directory. Close first: Windows
-            # cannot unlink a file that is still open.
-            f.close()
-            with contextlib.suppress(FileNotFoundError):
-                os.unlink(filepath_tmp)
-            raise
+    )
+    filepath_tmp = f.name
+    with remove_on_failure(filepath_tmp), f:
+        yield f
 
     if not os.path.exists(filepath_tmp):
         # Allow our clients to remove the file in case it doesn't want it to be

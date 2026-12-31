@@ -1,5 +1,6 @@
 import os
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -275,30 +276,37 @@ def test_rewrite(storage_env: StorageTestEnv) -> None:
     assert target_file.read_text().strip() == replace_with
 
 
-def test_rewrite_failure_leaves_no_temporary_file(
-    storage_env: StorageTestEnv,
+def _fail_during_write(fh: Any) -> None:
+    fh.write("partial")
+    raise RuntimeError("boom")
+
+
+def _fail_during_close(fh: Any) -> None:
+    """Closing flushes the buffer, which is where a full disk often shows up."""
+    fh.write("partial")
+    real_close = fh.file.close
+
+    def close() -> None:
+        fh.file.close = real_close  # fail only once
+        real_close()
+        raise RuntimeError("boom")
+
+    fh.file.close = close
+
+
+@pytest.mark.parametrize("fail", [_fail_during_write, _fail_during_close])
+@pytest.mark.parametrize("method", ["rewrite", "update_safe"])
+def test_failed_write_leaves_no_temporary_file(
+    storage_env: StorageTestEnv, method: str, fail: Callable[[Any], None]
 ) -> None:
     target_file = storage_env.mirror_base_path / "example.txt"
     target_file.write_text("sample text")
+    before = set(storage_env.mirror_base_path.iterdir())
     with pytest.raises(RuntimeError, match="boom"):
-        with storage_env.plugin.rewrite(target_file) as fh:
-            fh.write("partial")
-            raise RuntimeError("boom")
+        with getattr(storage_env.plugin, method)(target_file, mode="w") as fh:
+            fail(fh)
     assert target_file.read_text() == "sample text"
-    assert not list(storage_env.mirror_base_path.glob(".example.txt.*"))
-
-
-def test_update_safe_failure_leaves_no_temporary_file(
-    storage_env: StorageTestEnv,
-) -> None:
-    target_file = storage_env.mirror_base_path / "example.txt"
-    target_file.write_text("sample text")
-    with pytest.raises(RuntimeError, match="boom"):
-        with storage_env.plugin.update_safe(target_file, mode="w") as fh:
-            fh.write("partial")
-            raise RuntimeError("boom")
-    assert target_file.read_text() == "sample text"
-    assert not list(storage_env.mirror_base_path.glob("example.txt.*"))
+    assert set(storage_env.mirror_base_path.iterdir()) == before
 
 
 def test_update_safe(storage_env: StorageTestEnv) -> None:

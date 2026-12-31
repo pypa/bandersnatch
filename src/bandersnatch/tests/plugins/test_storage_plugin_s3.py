@@ -1,5 +1,6 @@
 import os
 from datetime import UTC, datetime
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -27,6 +28,27 @@ def test_update_safe(s3_mock: S3Path) -> None:
     ) as fp:
         fp.write("flask\n")
     assert s3.S3Path(f"/{s3_mock.bucket}/todo").read_text() == "flask\n"
+
+
+@pytest.mark.parametrize("fail_upload", [False, True])
+def test_update_safe_failure_leaves_no_temporary_file(
+    s3_mock: S3Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fail_upload: bool,
+) -> None:
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    backend = s3.S3Storage()
+    error = mock.Mock(side_effect=RuntimeError("boom"))
+    if fail_upload:
+        monkeypatch.setattr(backend, "copy_local_file", error)
+    with pytest.raises(RuntimeError, match="boom"):
+        with backend.update_safe(f"/{s3_mock.bucket}/todo", mode="w") as fp:
+            fp.write("partial")
+            if not fail_upload:
+                error()
+    assert not list(tmp_path.glob("todo.*"))
+    assert not s3.S3Path(f"/{s3_mock.bucket}/todo").exists()
 
 
 def test_path_mkdir(s3_mock: S3Path) -> None:

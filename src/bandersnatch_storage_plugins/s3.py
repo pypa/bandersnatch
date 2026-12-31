@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from s3path.accessor import _S3DirEntry
 
 from bandersnatch.storage import PATH_TYPES, FileSpec, ReleaseFileStatus, StoragePlugin
+from bandersnatch.utils import remove_on_failure
 
 logger = logging.getLogger("bandersnatch")
 
@@ -546,21 +547,13 @@ class S3Storage(StoragePlugin):
         Clients are allowed to delete the tmpfile to signal that they don't
         want to have it updated.
         """
-        with tempfile.NamedTemporaryFile(
+        tf = tempfile.NamedTemporaryFile(
             delete=False,
             prefix=f"{os.path.basename(filename)}.",
             **kw,
-        ) as tf:
-            try:
-                yield tf
-            except BaseException:
-                # A failed write must not leave the partial temporary file
-                # behind on local disk. Close first: Windows cannot
-                # unlink a file that is still open.
-                tf.close()
-                with contextlib.suppress(FileNotFoundError):
-                    os.unlink(tf.name)
-                raise
+        )
+        with remove_on_failure(tf.name), tf:
+            yield tf
             if not os.path.exists(tf.name):
                 return
             local_filename_tmp = pathlib.Path(tf.name)
