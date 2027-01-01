@@ -50,9 +50,9 @@ def requirement_lines(lines: Iterable[str], *, strict: bool = False) -> Iterator
     "- foo" there would quietly leave foo out of the allowlist or blocklist.
     """
     for line in _logical_lines(lines):
-        line, *_ = line.split("#", maxsplit=1)
-        # As pip does, everything from the first option on isn't the requirement
-        words = takewhile(lambda word: not word.startswith("-"), line.split())
+        # As in pip, only a # at the start of a line or after whitespace
+        # starts a comment. Keep URL fragments and any following marker.
+        words = takewhile(lambda word: not word.startswith(("-", "#")), line.split())
         requirement_line = " ".join(words)
         if requirement_line:
             yield requirement_line
@@ -85,7 +85,8 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
     None when the filename is not a recognised sdist or wheel.
     """
     parsed = urlsplit(package_line)
-    path = unquote(parsed.path) if parsed.scheme else package_line
+    # A local path can have a fragment too, such as #sha256=... or #subdirectory=...
+    path = unquote(parsed.path) if parsed.scheme else package_line.split("#")[0]
     filename = PurePosixPath(path.replace("\\", "/")).name
     try:
         name, _ = parse_sdist_filename(filename)
