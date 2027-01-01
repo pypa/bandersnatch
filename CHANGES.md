@@ -1,5 +1,12 @@
 # Unreleased
 
+# 8.6.2
+
+## Changed behavior
+
+- A comment in an allowlist, blocklist or requirements file now needs whitespace before its `#`, as in pip. Write `foo #note`, because `foo#note` is now an error. `PR #2505`
+- Allowlist lines with a URL or path followed by a marker, or a URL with `#egg=`, used to be skipped with a warning. Their projects are now mirrored, so some mirrors will download more packages. `PR #2506`
+
 ## Bug Fixes
 
 - Read more requirement lines the way pip does. A URL or path followed by a marker (`https://example.com/foo-1.0.tar.gz ; python_version > "3"`) keeps the marker, and a URL such as `git+https://example.com/foo.git#egg=foo` gives the project `foo`. Lines like these used to be skipped with a warning or lose their marker, so some mirrors will download more packages. `-r other.txt` in a requirements file is still not followed, but now logs a warning. `PR #2506`
