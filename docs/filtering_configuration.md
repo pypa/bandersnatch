@@ -201,6 +201,22 @@ requirements =
     requirements-*.txt
 ```
 
+bandersnatch reads these files with its own parser, which follows
+[pip's format](https://pip.pypa.io/en/stable/reference/requirements-file-format/)
+for comments, line continuations and options after a requirement. It differs from
+pip in what it does with some lines:
+
+- `-r other.txt` is not followed, and a warning is logged. List that file under
+  `requirements` too.
+- Constraints files (`-c`) are not applied. Those lines and other option lines, such
+  as `-e` and `--index-url`, are skipped without a warning.
+- For a URL or a local path, the project name comes from the file name, or from
+  `#egg=` if the file name isn't an sdist or wheel. If that gives no valid name, or
+  the marker after it is invalid, the line is skipped with a warning.
+
+The `packages` lists under `[allowlist]` and `[blocklist]` use the same parser, but
+there a line with only options, such as `-r other.txt`, is an error.
+
 ## Recursive dependency resolution
 
 Set `resolve_dependencies = true` in `[allowlist]` and bandersnatch also

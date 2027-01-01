@@ -58,6 +58,11 @@ def requirement_lines(lines: Iterable[str], *, strict: bool = False) -> Iterator
             yield requirement_line
         elif strict and line.strip():
             raise InvalidRequirement(f"No requirement in line: {line.strip()!r}")
+        elif line.strip().startswith(("-r", "--requirement")):
+            logger.warning(
+                "Not following %r, bandersnatch doesn't read included files",
+                line.strip(),
+            )
 
 
 def parse_requirement(line: str) -> Requirement:
@@ -82,9 +87,11 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
 
     pip accepts artifact URLs and local paths in requirements files and derives
     the project name from the filename or an #egg= fragment, so do the same for
-    allowlists. A marker after the URL is kept. Returns None when there is no name.
+    allowlists. A marker after the URL is kept. Returns None when there is no name,
+    or when the name or marker is invalid.
     """
     # As in pip, a marker after a URL or path needs whitespace before its ;
+    # requirement_lines has already made that whitespace a single space
     url, separator, marker = package_line.partition(" ;")
     # Not urlsplit for the fragment: a local path can have one too
     location, _, fragment = url.partition("#")
@@ -102,7 +109,10 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
             name = parse_qs(fragment).get("egg", [""])[0]
             if not name:
                 return None
-    return parse_requirement(f"{name}{separator}{marker}")
+    try:
+        return parse_requirement(f"{name}{separator}{marker}")
+    except InvalidRequirement:
+        return None
 
 
 def parse_package_lines(
@@ -125,7 +135,8 @@ def parse_package_lines(
                 if strict or ("/" not in package_line and "\\" not in package_line):
                     raise
                 logger.warning(
-                    "Skipping requirement line, no project name in its URL or path: %s",
+                    "Skipping requirement line, no valid project name and marker "
+                    "in its URL or path: %s",
                     package_line,
                 )
                 continue
