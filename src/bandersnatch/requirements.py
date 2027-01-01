@@ -85,7 +85,8 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
     None when the filename is not a recognised sdist or wheel.
     """
     parsed = urlsplit(package_line)
-    path = unquote(parsed.path) if parsed.scheme else package_line
+    # A local path can have a fragment too, such as #sha256=... or #subdirectory=...
+    path = unquote(parsed.path) if parsed.scheme else package_line.split("#")[0]
     filename = PurePosixPath(path.replace("\\", "/")).name
     try:
         name, _ = parse_sdist_filename(filename)
