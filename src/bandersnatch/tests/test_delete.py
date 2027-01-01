@@ -1,15 +1,19 @@
+import io
 import os
 from argparse import Namespace
+from collections.abc import Iterator
 from configparser import ConfigParser
 from json import dumps, loads
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlparse
 
 import pytest
 from pytest import MonkeyPatch
 
+from bandersnatch import delete as delete_module
 from bandersnatch.configuration import BandersnatchConfig
 from bandersnatch.delete import delete_packages, delete_path, delete_simple_page
 from bandersnatch.errors import PackageNotFound
@@ -164,6 +168,72 @@ async def test_delete_packages() -> None:
 
         # See we've deleted it all
         assert find(web_path) == EXPECTED_WEB_AFTER_DELETION
+
+
+@pytest.mark.asyncio
+async def test_delete_packages_reads_the_json_through_the_storage_backend() -> None:
+    """Both JSON checks go through the backend, so a backend that serves the
+    JSON without it being on the local filesystem still cleans up the blobs."""
+    args = _fake_args()
+    args.pypi_packages = ["cooper"]
+    args.dry_run = False
+    config = _fake_config()
+    master = Master("https://unittest.org")
+
+    with TemporaryDirectory() as td:
+        td_path = Path(td)
+        config["mirror"]["directory"] = td
+        web_path = td_path / "web"
+        json_path = web_path / "json"
+        json_path.mkdir(parents=True)
+        (web_path / "pypi").mkdir(parents=True)
+        (web_path / "simple" / "cooper").mkdir(parents=True)
+        (web_path / "simple" / "cooper" / "index.html").touch()
+
+        package_json_str = MOCK_JSON_TEMPLATE.replace("PKGNAME", "cooper")
+        blob_paths = []
+        for _version, blobs in loads(package_json_str)["releases"].items():
+            for blob in blobs:
+                blob_path = web_path / urlparse(blob["url"]).path[1:]
+                blob_path.parent.mkdir(parents=True, exist_ok=True)
+                blob_path.touch()
+                blob_paths.append(blob_path)
+        assert blob_paths
+
+        # The JSON is served by the backend only: it is deliberately absent
+        # from the local filesystem.
+        json_full_path = json_path / "cooper"
+        real_plugins = delete_module.storage_backend_plugins
+
+        def backend_serving_json(
+            *plugin_args: Any, **plugin_kwargs: Any
+        ) -> Iterator[Any]:
+            backend = next(iter(real_plugins(*plugin_args, **plugin_kwargs)))
+
+            class BackendWithJSON:
+                def __getattr__(self, name: str) -> Any:
+                    return getattr(backend, name)
+
+                def exists(self, path: Any) -> bool:
+                    if Path(path) == json_full_path:
+                        return True
+                    return backend.exists(path)
+
+                def open_file(self, path: Any, *args: Any, **kwargs: Any) -> Any:
+                    if Path(path) == json_full_path:
+                        return io.StringIO(package_json_str)
+                    return backend.open_file(path, *args, **kwargs)
+
+            return iter([BackendWithJSON()])
+
+        with patch.object(
+            delete_module, "storage_backend_plugins", backend_serving_json
+        ):
+            assert await delete_packages(config, args, master) == 0
+
+        assert not json_full_path.exists()
+        for blob_path in blob_paths:
+            assert not blob_path.exists()
 
 
 @pytest.mark.asyncio
