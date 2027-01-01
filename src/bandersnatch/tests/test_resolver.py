@@ -1166,10 +1166,17 @@ def test_plugins_pin_resolved_versions(tmp_path: Path, fake_uv: FakeResolver) ->
     assert not release_kept("h11", "0.9.0")
 
 
+@pytest.mark.parametrize(
+    "requirement",
+    [
+        "httpx==0.28.1",
+        'httpx @ https://example.com/src.zip#subdirectory=httpx ; python_version < "3.10"',
+    ],
+)
 def test_requirements_plugins_resolve_requirement_files(
-    tmp_path: Path, fake_uv: FakeResolver
+    tmp_path: Path, fake_uv: FakeResolver, requirement: str
 ) -> None:
-    (tmp_path / "requirements.txt").write_text("httpx==0.28.1\n")
+    (tmp_path / "requirements.txt").write_text(f"{requirement}  # a note\n")
     mock_config(f"""\
 [mirror]
 directory = {tmp_path}
@@ -1191,7 +1198,7 @@ resolver_pin_versions = true
     project = filters.filter_project_plugins()[0]
     release = filters.filter_release_plugins()[0]
     assert len(fake_uv.calls) == 1
-    assert fake_uv.calls[0][0] == ["httpx==0.28.1"]
+    assert fake_uv.calls[0][0] == [requirement]
     assert project.filter({"info": {"name": "anyio"}})
     assert release.filter({"info": {"name": "anyio"}, "version": "4.16.0"})
     assert not release.filter({"info": {"name": "anyio"}, "version": "4.0.0"})
