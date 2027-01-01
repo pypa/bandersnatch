@@ -10,7 +10,7 @@ import logging
 from collections.abc import Iterable, Iterator
 from itertools import takewhile
 from pathlib import PurePosixPath
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import (
@@ -81,21 +81,28 @@ def _requirement_from_url(package_line: str) -> Requirement | None:
     """Derive the project name from a bare URL or local path.
 
     pip accepts artifact URLs and local paths in requirements files and derives
-    the project name from the filename, so do the same for allowlists. Returns
-    None when the filename is not a recognised sdist or wheel.
+    the project name from the filename or an #egg= fragment, so do the same for
+    allowlists. A marker after the URL is kept. Returns None when there is no name.
     """
-    parsed = urlsplit(package_line)
-    # A local path can have a fragment too, such as #sha256=... or #subdirectory=...
-    path = unquote(parsed.path) if parsed.scheme else package_line.split("#")[0]
+    # As in pip, a marker after a URL or path needs whitespace before its ;
+    url, separator, marker = package_line.partition(" ;")
+    # Not urlsplit for the fragment: a local path can have one too
+    location, _, fragment = url.partition("#")
+    parsed = urlsplit(location)
+    path = unquote(parsed.path) if parsed.scheme else location
     filename = PurePosixPath(path.replace("\\", "/")).name
+    name: str
     try:
         name, _ = parse_sdist_filename(filename)
     except InvalidSdistFilename:
         try:
             name, _, _, _ = parse_wheel_filename(filename)
         except InvalidWheelFilename:
-            return None
-    return parse_requirement(name)
+            # May have extras, as in #egg=foo[bar]
+            name = parse_qs(fragment).get("egg", [""])[0]
+            if not name:
+                return None
+    return parse_requirement(f"{name}{separator}{marker}")
 
 
 def parse_package_lines(
