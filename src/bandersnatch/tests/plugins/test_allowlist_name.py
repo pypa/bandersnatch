@@ -2,7 +2,7 @@ import codecs
 from pathlib import Path
 
 import pytest
-from packaging.requirements import InvalidRequirement
+from packaging.requirements import InvalidRequirement, Requirement
 
 import bandersnatch.filter
 import bandersnatch.storage
@@ -730,3 +730,28 @@ packages =
 
     with pytest.raises(InvalidRequirement):
         bandersnatch.filter.LoadedFilters().filter_project_plugins()
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("foo==1 #note", "foo==1"),
+        ("foo==1\t# note # more", "foo==1"),
+        (f"foo==1 --hash=sha256:{'a' * 64}  # note", "foo==1"),
+        ("foo @ https://e.com/x.zip#subdirectory=a", None),
+        ('foo @ https://e.com/x.zip#sha256=ab ; python_version < "3.10"', None),
+        ("https://e.com/foo-1.0.tar.gz#sha256=ab  # note", "foo"),
+        ("./foo-1.0.tar.gz#sha256=ab", "foo"),
+        ("./foo-1.0.tar.gz#subdirectory=a/b  # note", "foo"),
+        ("/x/foo-1.0-py3-none-any.whl#sha256=ab", "foo"),
+    ],
+)
+def test_comments_and_url_fragments(line: str, expected: str | None) -> None:
+    """Like pip, only a # at the start of a line or after whitespace is a comment"""
+    assert parse_package_lines([line], strict=True) == {Requirement(expected or line)}
+
+
+@pytest.mark.parametrize("line", ["foo#note", "foo==1#note"])
+def test_comment_needs_whitespace(line: str) -> None:
+    with pytest.raises(InvalidRequirement):
+        parse_package_lines([line])

@@ -2,6 +2,8 @@
 
 ## Bug Fixes
 
+- Read more requirement lines the way pip does. A URL or path followed by a marker (`https://example.com/foo-1.0.tar.gz ; python_version > "3"`) keeps the marker, and a URL such as `git+https://example.com/foo.git#egg=foo` gives the project `foo`. Lines like these used to be skipped with a warning or lose their marker, so some mirrors will download more packages. `-r other.txt` in a requirements file is still not followed, but now logs a warning. `PR #2506`
+- Keep URL fragments such as `#subdirectory=src` and any following environment marker when resolving allowlist requirements. A comment now starts at the beginning of a line or after whitespace, as in pip, so `foo#note` is now an error and must be written `foo #note`. `PR #2505`
 - A failed write through `rewrite()` or `update_safe()` no longer leaves the partial temporary file (`.index.html.<random>` and the like) behind in the mirror directory. Repeated failures used to accumulate them there. `PR #2502`
 - `verify` with the S3 backend no longer downloads every core metadata (`.metadata`) file again on each run. PyPI gives no size for these files, and the S3 check compared the stored size with 0. `PR #2503`
 - `exclude_platform` accepts any Python version, so `py3.15` works. The list stopped at `py3.14`, and a later version was ignored without a message. A comment after a platform (`windows  # note`) is now left out, as in `[blocklist] packages`. Its words used to be read as platforms, and `in` matched `linux`, which dropped every Linux wheel. Any other unknown value is logged as a warning. `PR #2501`
