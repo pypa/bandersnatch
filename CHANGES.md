@@ -1,5 +1,9 @@
 # Unreleased
 
+## Documentation
+
+- Document `storage-filesystem-manage-permissions` and fix the filesystem storage section heading in the storage options docs `PR #2508`
+
 # 8.6.2
 
 ## Changed behavior
@@ -11,9 +15,9 @@
 
 - Read more requirement lines the way pip does. A URL or path followed by a marker (`https://example.com/foo-1.0.tar.gz ; python_version > "3"`) keeps the marker, and a URL such as `git+https://example.com/foo.git#egg=foo` gives the project `foo`. Lines like these used to be skipped with a warning or lose their marker, so some mirrors will download more packages. `-r other.txt` in a requirements file is still not followed, but now logs a warning. `PR #2506`
 - Keep URL fragments such as `#subdirectory=src` and any following environment marker when resolving allowlist requirements. A comment now starts at the beginning of a line or after whitespace, as in pip, so `foo#note` is now an error and must be written `foo #note`. `PR #2505`
-- A failed write through `rewrite()` or `update_safe()` no longer leaves the partial temporary file (`.index.html.<random>` and the like) behind in the mirror directory. Repeated failures used to accumulate them there. `PR #2502`
+- A failed write through `rewrite()` or `update_safe()` no longer leaves the partial temporary file (`.index.html. ` and the like) behind in the mirror directory. Repeated failures used to accumulate them there. `PR #2502`
 - `verify` with the S3 backend no longer downloads every core metadata (`.metadata`) file again on each run. PyPI gives no size for these files, and the S3 check compared the stored size with 0. `PR #2503`
-- `exclude_platform` accepts any Python version, so `py3.15` works. The list stopped at `py3.14`, and a later version was ignored without a message. A comment after a platform (`windows  # note`) is now left out, as in `[blocklist] packages`. Its words used to be read as platforms, and `in` matched `linux`, which dropped every Linux wheel. Any other unknown value is logged as a warning. `PR #2501`
+- `exclude_platform` accepts any Python version, so `py3.15` works. The list stopped at `py3.14`, and a later version was ignored without a message. A comment after a platform (`windows # note`) is now left out, as in `[blocklist] packages`. Its words used to be read as platforms, and `in` matched `linux`, which dropped every Linux wheel. Any other unknown value is logged as a warning. `PR #2501`
 - `bandersnatch delete` now asks the storage backend for a package's saved JSON in both places, the way it already read the file. The second check used a local `Path.exists()`, so the two checks could disagree when the backend does not hand back local paths. `PR #2504`
 - Exclude `bandersnatch.tests` from built wheels while keeping tests in the source distribution. `PR #2500`
 - `sync_release_files` and `verify` now read a release file's upload time through one helper. A release file that leaves `upload_time_iso_8601` out made the sync fail with `KeyError`, and one that sets it to null failed with `AttributeError`; a null value also failed `verify`. Such a file is now treated as uploaded at the epoch, which is how `verify` already read a missing value. `PR #2499`
@@ -28,7 +32,7 @@
 - The `latest_release` filter with `sort_by = time` no longer crashes the sync when a release file has no `upload_time_iso_8601`, which an index other than PyPI can leave out. A release without it now sorts as the oldest. `PR #2488`
 - `regex_project_metadata` and `regex_release_file_metadata` can match values that are not strings, such as `yanked`, `size` and `last_serial`. They are matched as written in JSON, so `none:release_file.yanked = true` drops yanked files. Such a pattern used to raise an error, so the whole package was skipped. `PR #2486`
 - Accept a trailing slash in `root_uri` and `download-mirror`, as the documentation examples write them. File URLs used to get a double slash (`https://files.pythonhosted.org//packages/...`), which files.pythonhosted.org answers with 404. `PR #2496`
-- The PEP 691 JSON simple page gives the reason a file was yanked, as the HTML page does. It used to write only `true`, so pip showed `Reason for being yanked: <none given>`. `PR #2495`
+- The PEP 691 JSON simple page gives the reason a file was yanked, as the HTML page does. It used to write only `true`, so pip showed `Reason for being yanked: `. `PR #2495`
 
 ## CI / test
 
@@ -50,7 +54,7 @@
 - `verify --delete` no longer removes the release files of a package whose saved JSON metadata cannot be read. It now deletes nothing in that case, names the packages and exits with status 1. Release files without a valid size in the metadata are kept too. `PR #2468`
 - `bandersnatch sync` now exits with status 1 if a requested package fails to sync or does not exist on the master server. It used to exit with 0. `PR #2469`
 - Leaving out the command (`mirror`, `sync`, `verify` or `delete`) after an option, such as `bandersnatch --debug`, now ends with a usage error and status 2. It used to raise `AttributeError`. `PR #2482`
-- Read `[blocklist] packages` like `[allowlist] packages`, so an inline comment (`foo  # note`) no longer raises `InvalidRequirement`, and decode UTF-16 requirements files for `project_requirements_pinned` as `project_requirements` does. `PR #2471`
+- Read `[blocklist] packages` like `[allowlist] packages`, so an inline comment (`foo # note`) no longer raises `InvalidRequirement`, and decode UTF-16 requirements files for `project_requirements_pinned` as `project_requirements` does. `PR #2471`
 - `mirror --force-check` now checks all packages when an earlier sync left a `todo` list. It used to sync only the packages on that list, also with `--dry-run`. `PR #2473`
 - The `version_range_release_file_metadata` filter keeps a release file with an invalid `requires_python`, such as `>=3.6.*`, as pip does, and `not-null:` drops a file without a value. Both used to raise an error that was not logged, so the whole package was skipped and later `mirror` runs only retried that package. `PR #2479`
 
@@ -217,15 +221,15 @@
 ## New Features / big changes
 
 - Default to simple API for api-method for package listing `PR #2089`
-  - Replaces xmlrpc on PyPI and paves the way for it to be deprecated
-    - It also allows mirrors to mirror from other mirrors
+ - Replaces xmlrpc on PyPI and paves the way for it to be deprecated
+ - It also allows mirrors to mirror from other mirrors
 - Remove py3.11 support `PR #2082`
 - Remove swift support `PR #2081`
 
 ## CI / test
 
 - Move all main CI integration tests to simple API
-  - One dedicated 3.14 xmlrpc test left until deletion
+ - One dedicated 3.14 xmlrpc test left until deletion
 - Unittests only test simple API
 
 # 6.8.0
@@ -233,7 +237,7 @@
 ## New Features
 
 - Declare support for python 3.14 `PR #2079`
-  - Move Docker to 3.14 too `PR #2080`
+ - Move Docker to 3.14 too `PR #2080`
 
 # 6.7.0
 
@@ -261,7 +265,7 @@
 - Added HTTPS support in Docker Compose + Enabled bind-mount volume for Nginx config + add documentation in README.md `PR #1653`
 - Initial support for python 3.12 `PR #1728`
 - Move Docker images to 3.12 `PR #1733`
-  - Removing swift builds due to lack or assistance - Happy to bring back if you're willing to help maintain
+ - Removing swift builds due to lack or assistance - Happy to bring back if you're willing to help maintain
 - Move black, mypy + pyupgrade to >= 3.11 codebase `PR #1734`
 - Allow non-HTTPS-enabled mirrors `PR #1765`
 - Correct example config `PR #1807`
@@ -307,10 +311,10 @@
 ## Bug Fixes
 
 - Fix digest used for file hashes in PEP 691 simple JSON file output `PR #1442`
-  - The `digest_name` setting from configuration (default value: `sha256`) will now be used for both HTML and JSON files.
-  - This mirrors pypi.org ("Warehouse") behavior
-  - Please use `bandersnatch mirror --force-check` to regenerate all your mirror's simple API
-    - `bandersnatch sync` could also be a way to update important packages faster too
+ - The `digest_name` setting from configuration (default value: `sha256`) will now be used for both HTML and JSON files.
+ - This mirrors pypi.org ("Warehouse") behavior
+ - Please use `bandersnatch mirror --force-check` to regenerate all your mirror's simple API
+ - `bandersnatch sync` could also be a way to update important packages faster too
 
 # 6.2.0
 
@@ -345,7 +349,7 @@
 ## CI
 
 - Format with black `--preview` style `PR #1313`
-  - I contribute to black and want to help find bugs ...
+ - I contribute to black and want to help find bugs ...
 
 # 6.0.1
 
@@ -357,10 +361,10 @@
 ## New Features
 
 - Added the possibility to limit the time range in which the docker image runner can execute the bandersnatch mirroring activity.
-  This can be done by providing an optional command line argument with like `--hours-range 23-7` where the interval is expressed
-  as `<start_hour>-<end_hour>`. `PR #1232`
+ This can be done by providing an optional command line argument with like `--hours-range 23-7` where the interval is expressed
+ as `<start_hour>-<end_hour>`. `PR #1232`
 - Add support for globbing in the allowed requirements list.
-  User can specify `requirements*.txt` or `*.txt` to merge multiple requirements files `PR #1230`
+ User can specify `requirements*.txt` or `*.txt` to merge multiple requirements files `PR #1230`
 
 # 6.0.0
 
@@ -379,7 +383,7 @@
 ## Other
 
 - Replace pyup with dependabot
-  - Resulted in lots of depdendencies updating
+ - Resulted in lots of depdendencies updating
 - Docs typo fixes
 
 # 5.2.0 (2022-05-02)
@@ -444,7 +448,7 @@
 ## Deprecations
 
 - blacklist/whitelist will no longer work in bandersnatch configuration - `PR #897` - Thanks **cooperlees**
-  - Please use allowlist/denylist respectively
+ - Please use allowlist/denylist respectively
 
 ## Bug Fixes
 
@@ -499,7 +503,7 @@
 Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work in PR #591
 
 - New generic Mirror class to perform Python metadata syncing
-  - *(previous Mirror class has been renamed to BandersnatchMirror)*
+ - *(previous Mirror class has been renamed to BandersnatchMirror)*
 - Package's filter methods are now part of its public API
 - New `errors.py` file to house Bandersnatch specific errors
 
@@ -507,12 +511,12 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 
 - Old Mirror class has been renamed to BandersnatchMirror. Performs same functionality with use of new Mirror API.
 - BandersnatchMirror now performs all filesystem operations throughout the sync process including the ones previously
-  in Package.
+ in Package.
 - Package no longer performs filesystem operations. Properties `json_file`, `json_pypi_symlink`, `simple_directory`
-  and methods `save_json_metadata`, `sync_release_files`, `gen_data_requires_python`, `generate_simple_page`,
-  `sync_simple_page`, `_save_simple_page_version`, `_prepare_versions_path`, `_file_url_to_local_url`,
-  `_file_url_to_local_path`, `download_file` have all been moved into BandersnatchMirror. Package's `sync` has been
-  refactored into Bandersnatch's `process_package`.
+ and methods `save_json_metadata`, `sync_release_files`, `gen_data_requires_python`, `generate_simple_page`,
+ `sync_simple_page`, `_save_simple_page_version`, `_prepare_versions_path`, `_file_url_to_local_url`,
+ `_file_url_to_local_path`, `download_file` have all been moved into BandersnatchMirror. Package's `sync` has been
+ refactored into Bandersnatch's `process_package`.
 - Package class is no longer created with an instance of Mirror
 - StaleMetadata exception has been moved to new errors.py file
 - PackageNotFound exception has been moved to new errors.py file
@@ -535,13 +539,13 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 
 - bandersnatch is now 100% type annotated - `PRs #546 #561 #592 #593` - Thanks **@ichard26** + **@rkm**
 - Move to storage abstraction - `PR #445` - Thanks **@techalchemy**
-  - Can now support more than just filesystem e.g. swift
+ - Can now support more than just filesystem e.g. swift
 - Add `sync` subcommand to force a sync on a particular PyPI package - `PR #572` - Thanks **@z4yx**
 - Added new allowlist filter - `PR #626` - Thanks **@gerrod3**
 - Make webdir/pypi/json/PKG symlinks relative - `PR #637` - Thanks **@indrat**
-  - Makes mirror files more portable
+ - Makes mirror files more portable
 - Add __main__ and program name override to ArgumentParser - `PR #643` - Thanks **@rkm**
-  - Allow non pkg_resources install to work
+ - Allow non pkg_resources install to work
 
 ## Internal API Changes
 
@@ -566,7 +570,7 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 ## 4.0.3 (2020-5-7)
 
 - Change aiohttp-xmlrpc to use Master.session to ensure config shared - `PR #506` - Thanks **@alebourdoulous** for reporting
-  - e.g. Maintin trust of proxy server environment variables
+ - e.g. Maintin trust of proxy server environment variables
 
 ## 4.0.2 (2020-4-26)
 
@@ -574,7 +578,7 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 - Pass str to shutil.move due to Python bug - `PR #497` - Thanks **@SanketDG**
 - Some more type hints added to `verify.py` - `PR #488` - Thanks **@SanketDG**
 - Ignore `atime` on stat in test `test_package_sync_does_not_touch_existing_local_file` comparison
-  as it causes stat compare fail on a slower run - `PR #487` - Thanks **@SanketDG**
+ as it causes stat compare fail on a slower run - `PR #487` - Thanks **@SanketDG**
 
 ## 4.0.1 (2020-4-5)
 
@@ -586,7 +590,7 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 *asyncio aiohttp refactor*
 
 - Replace requests with aiohttp - `PR #440`
-  - Replace xmlrpc2 with aiohttp-xmlrpc - `PR #404`
+ - Replace xmlrpc2 with aiohttp-xmlrpc - `PR #404`
 - Only store PEP503 Normalized Simple API directories - `PR #465 + #455`
 - Flag errors when KeyboardInterrupt raised during sync - `PR #421`
 - Finish Windows Support + Add CI - `PRs #469 + #471` - Thanks **@FaustinCarter**
@@ -610,7 +614,7 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 # 3.4.0 (2019-05-30)
 
 - Fix keep_index_versions by removing symlinks for non normalized_legacy_simple_directory
-  index.htmnl - `Fixes #262` - Thanks **@ipbeegle**
+ index.htmnl - `Fixes #262` - Thanks **@ipbeegle**
 - Version plugin api + allow external plugins + move to setup.cfg - `Fixes ` - Thanks **@dwighthubbard**
 - Add in support for `[plugins]` config section with deprecation warning till 4.0
 - Add a Maintainers guide + Mission Statement to README.md
@@ -692,67 +696,67 @@ Thanks to RedHat engineers **@dalley** + **@gerrod3** for all this refactor work
 - Allow digest_name to be specified. `Fixes #105` - Thanks **@ewdurbin** !
 - synchronize generated index pages with warehouse - Thanks **@ewdurbin** !
 - Allow root_uri to be configured - Thanks **@ewdurbin** !
-  - This is how warehouse (pypi.org) will function
+ - This is how warehouse (pypi.org) will function
 
 ## 2.1.3 (2018-03-04)
 
 - Change version from using pkg_resources and set it in package __init__.py.
-  `Fixes #98`.
+ `Fixes #98`.
 - Add ability to blacklist packages to sync via conf file. `Fixes #100`.
 
 ## 2.1.2
 
 - Add saving of JSON metadata grabbed from pypi.facebook.com for syncing `Fixes #91` - Thanks **@cooperlees**
-  - Can be disabled via config and disabled by default
-  - bandersnatch symlinks WEB_ROOT/pypi/PKG_NAME/json to WEB_ROOT/json/PKG_NAME
+ - Can be disabled via config and disabled by default
+ - bandersnatch symlinks WEB_ROOT/pypi/PKG_NAME/json to WEB_ROOT/json/PKG_NAME
 
 ## 2.1.0
 
 - Fix proxy usage. A bug in the usage of requests on our XMLRPC client
-  caused this to break. You can now set `*_proxy` environment variables
-  and get them picked up properly. `Fixes #59`.
+ caused this to break. You can now set `*_proxy` environment variables
+ and get them picked up properly. `Fixes #59`.
 - Add a dict returned from mirror.synchronize() to show deleted
-  and added files from the last run
+ and added files from the last run
 - Fix sorting of releases to use filename and not url
 - Tweak atomic file writes in utils.rewrite() to prefix the temporary
-  file with the 'hidden' filename of the destination adding more
-  support for hashed POSIX filesystems like GlusterFS. - Thanks **@cooperlees**
+ file with the 'hidden' filename of the destination adding more
+ support for hashed POSIX filesystems like GlusterFS. - Thanks **@cooperlees**
 
 # 2.0.0 (2017-04-05)
 
 - Move to Python 3. - Thanks **@cooperlees** !
 
-  Official support starts with Python 3.5 but might get away with using an
-  earlier version of Python 3 (maybe 3.3 or so). However, we plan to start
-  using Python 3.5 features (like *asyncio*) in the near future, so please
-  be advised that running with an older version of Python 3 is not
-  a supported option for the long term.
+ Official support starts with Python 3.5 but might get away with using an
+ earlier version of Python 3 (maybe 3.3 or so). However, we plan to start
+ using Python 3.5 features (like *asyncio*) in the near future, so please
+ be advised that running with an older version of Python 3 is not
+ a supported option for the long term.
 
 - General update of our dependencies to pave the road for Python 3 support.
 
 - Remove residual references to the old "statistics" script that isn't in
-  use any longer.
+ use any longer.
 
 - Fix return code -- we accidentally returned 1 on successful runs
-  as debugging code was mixed in the main call. `Fixes #67`.
+ as debugging code was mixed in the main call. `Fixes #67`.
 
 - Make the package-specific simple pages human-readable again. `Fixes #71`.
 
 ## 1.11 (2016-05-18)
 
 - Add option to dir-hash index files. See
-  https://bitbucket.org/pypa/bandersnatch/pull-requests/22/add-option-to-dir-hash-index-files for a lot more information. Thanks
-  @iwienand!
+ https://bitbucket.org/pypa/bandersnatch/pull-requests/22/add-option-to-dir-hash-index-files for a lot more information. Thanks
+ @iwienand!
 
 - Fix an edge case: IO errors while marking off packages as "done"
-  could result in crashing workers that would result in bandersnatch
-  getting stuck. Thanks **@wjjt**!
+ could result in crashing workers that would result in bandersnatch
+ getting stuck. Thanks **@wjjt**!
 
 ## 1.10.0.1 (2016-05-11)
 
 - Brownbag release for re-upload. My train's Wifi broke while uploading
-  ending up with a partial file on PyPI. Can your train service do better
-  than mine?
+ ending up with a partial file on PyPI. Can your train service do better
+ than mine?
 
 ## 1.10 (2016-05-11)
 
@@ -761,47 +765,47 @@ back in sync with current packaging ecosystem changes. All clap your hands
 now, please.
 
 - Refactor the generation update code to avoid weird update paths
-  due to, well, my personal kink: 'over complication'.
+ due to, well, my personal kink: 'over complication'.
 
 - Generate the simple index ourselves instead of copying it from PyPI.
 
 - Support files hosted on a separate domain.
 
 - Implement PEP 503 normalization rules while also providing support
-  for legacy and very legacy clients.
+ for legacy and very legacy clients.
 
 ## 1.9 (2016-04-21)
 
 - Fix a long standing, misunderstood bug: a non-deleting mirror would
-  delete packages if they were fully removed from PyPI. `Fixes #61`
+ delete packages if they were fully removed from PyPI. `Fixes #61`
 
 ## 1.8 (2015-03-16)
 
 - Don't require a X-PyPI-Last-Serial header on file downloads.
-  (Thanks to **@dstufft**.)
+ (Thanks to **@dstufft**.)
 
 - Increase our generation to help mirrors recover potential
-  setuptools corruption after some data bug on PyPI.
+ setuptools corruption after some data bug on PyPI.
 
 ## 1.7 (2014-12-14)
 
 - Fixes #54 by reordering the simple index page and file fetching
-  parts. Thanks **@dstufft** for the inspiration.
+ parts. Thanks **@dstufft** for the inspiration.
 
 - Stop syncing serversig files and even start removing them.
 
 ## 1.6.1 (2014-09-24)
 
 - Create a new generation to enforce a full sync when upgrading.
-  This is required to get the canonical names for all packages.
+ This is required to get the canonical names for all packages.
 
 ## 1.6 (2014-09-24)
 
 - Implement canonical package directory names to support an upcoming PIP
-  release and other tools. (Thanks to **@dstufft**)
+ release and other tools. (Thanks to **@dstufft**)
 
 - Fix a race condition where workers could get stuck indefinitely waiting for
-  another item in a depleted queue. (Thanks to **@hongqn**)
+ another item in a depleted queue. (Thanks to **@hongqn**)
 
 ## 1.5 (2014-07-21)
 
@@ -812,19 +816,19 @@ now, please.
 ## 1.4 (2014-04-15)
 
 - Move towards replacing the XMLRPC API with JSON to make our requests
-  cacheable. Also reduces the amount of requests needed dramatically.
+ cacheable. Also reduces the amount of requests needed dramatically.
 
 - Remove apache stats script as this information is no longer being used anyway.
 
 ## 1.3 (2014-02-16)
 
 - Move to xmlrpc2 to get SSL verification on XML-RPC calls, too. (`Fixes #40` and
-  big thanks to **@ewdurbin**)
+ big thanks to **@ewdurbin**)
 
 ## 1.2 (2014-01-08)
 
 - Potential performance improvement: use requests' session object to allow HTTP
-  pipelining. Thanks to Wouter Bolsterlee for the recommendation in `Fixes #39`.
+ pipelining. Thanks to Wouter Bolsterlee for the recommendation in `Fixes #39`.
 
 ## 1.1 (2013-11-26)
 
@@ -833,36 +837,36 @@ now, please.
 ## 1.0.5 (2013-07-25)
 
 - Refactor lock acquisition to avoid shadowing exceptions when creating the
-  lockfile vs. acquiring the lock.
+ lockfile vs. acquiring the lock.
 
 - Move from distribute back to setuptools.
 
 ## 1.0.4 (2013-07-10)
 
 - Slight brownbag release: the requirements.txt accidentally included a
-  development version of py.test due to my usage of mr.developer.
+ development version of py.test due to my usage of mr.developer.
 
 ## 1.0.3 (2013-07-08)
 
 - Fix brownbag release with broken 'stable' tag and missing requirements.txt
-  update.
+ update.
 
 ## 1.0.2 (2013-07-08)
 
 - Generate the index simple page ourselves: its not signed anyway and helps
-  PyPI caching more aggressively.
+ PyPI caching more aggressively.
 
 - Add a py.test plugin to actually show a green bar. Hopefully will be
-  integrated into py.test in the near future.
+ integrated into py.test in the near future.
 
 - Fix dealing with inconsistent todo files: empty files or with an incorrect
-  header will just be deleted and processing resumes at the last known good
-  state.
+ header will just be deleted and processing resumes at the last known good
+ state.
 
 - Mark up requirement of Python 2.7 `Fixes #19`
 
 - Fix dealing with new CDN cache issues. Thanks to **@dstufft** for making PyPI
-  support mirrors again.
+ support mirrors again.
 
 - Improve test coverage.
 
@@ -873,10 +877,10 @@ now, please.
 # 1.0 (2013-04-09)
 
 - Update pip install documentation to use the a URL for referring to the
-  requirements.txt directly.
+ requirements.txt directly.
 
 - Adjust buildout and jenkins job to stop fighting over the distribute version
-  to install.
+ to install.
 
 ## 1.0rc6 (2013-04-09)
 
@@ -885,22 +889,22 @@ now, please.
 ## 1.0rc5 (2013-04-09)
 
 - Experiment with zest.releaser integration to automatically generate
-  requirements.txt during release process.
+ requirements.txt during release process.
 
 ## 1.0rc4 (2013-04-09)
 
 - Experiment with zest.releaser integration to automatically generate
-  requirements.txt during release process.
+ requirements.txt during release process.
 
 ## 1.0rc3 (2013-04-09)
 
 - Experiment with zest.releaser integration to automatically generate
-  requirements.txt during release process.
+ requirements.txt during release process.
 
 ## 1.0rc2 (2013-04-09)
 
 - Experiment with zest.releaser integration to automatically generate
-  requirements.txt during release process.
+ requirements.txt during release process.
 
 ## 1.0rc1 (2013-04-09)
 
