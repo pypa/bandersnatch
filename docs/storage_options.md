@@ -9,7 +9,7 @@ Bandersnatch was originally developed for POSIX file system. Bandersnatch now su
 
 This is the default mode for bandersnatch.
 
-### S3 configuration
+### Configuration example
 
 ```ini
 [mirror]
@@ -18,6 +18,18 @@ storage-backend = filesystem
 # Optional index hashing to store simple HTML in directories
 # Recommended as PyPI has a lot of packages these days
 hash-index = true
+```
+
+### Permissions
+
+Files are copied with the permissions of the source file. To copy only the contents
+and leave the destination permissions to the operating system, set
+`storage-filesystem-manage-permissions` to `false`:
+
+```ini
+[mirror]
+storage-backend = filesystem
+storage-filesystem-manage-permissions = false
 ```
 
 ### Serving with S3
