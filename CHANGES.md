@@ -1,5 +1,9 @@
 # Unreleased
 
+## Documentation
+
+- Document `storage-filesystem-manage-permissions` and fix the filesystem storage section heading in the storage options docs `PR #2508`
+
 # 8.6.2
 
 ## Changed behavior
